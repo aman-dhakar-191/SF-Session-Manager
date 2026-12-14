@@ -4,6 +4,7 @@ Newest first. Versions before 3.4.2 have no notes.
 
 ## Unreleased
 
+- When your admin session ends, a Login As window that gets signed out shows a "Reconnect" card instead of a bare login page. The side panel then lists the signed-out user and opens a fresh window as them once your admin tab is signed in again.
 - Login As windows now show a coloured frame and a label with the environment, org and user (red and "PRODUCTION" for production), and the window title starts with the user's name, so windows are easy to tell apart.
 
 ## 4.0.3

@@ -68,12 +68,76 @@ function handle(request) {
   switch (request && request.action) {
     case 'log': appendActivity(request.entry); return { ok: true };
     case 'activity': return { ok: true, entries: readActivity(request.limit) };
+    case 'reconnect_request': return reconnectRequest(request);
+    case 'reconnect_list': return reconnectList();
+    case 'reconnect_clear': return reconnectClear(request);
     case 'clear_activity': {
       try { fs.rmSync(path.join(readConfig().logsPath, 'activity.jsonl'), { force: true }); } catch (_) {}
       return { ok: true };
     }
     default: return launch(request);
   }
+}
+
+// ---- Reconnect requests. An isolated window whose session ended asks to be
+// signed in again; the side panel in the main profile (which holds the admin
+// session) lists the requests and relaunches the same profile. Only profile
+// keys and timestamps are stored here; user details come from the profile's own
+// sf-session-manager.json.
+const RECONNECT_TTL_MS = 30 * 60 * 1000;
+const PROFILE_KEY = /^[a-f0-9]{24}$/;
+
+function reconnectFile(config) { return path.join(config.profilesPath, 'reconnect-requests.json'); }
+
+function readReconnects(config) {
+  try {
+    const data = JSON.parse(fs.readFileSync(reconnectFile(config), 'utf8'));
+    const now = Date.now();
+    return Object.fromEntries(Object.entries(data || {})
+      .filter(([key, at]) => PROFILE_KEY.test(key) && typeof at === 'number' && now - at < RECONNECT_TTL_MS));
+  } catch (_) { return {}; }
+}
+
+function writeReconnects(config, data) {
+  fs.mkdirSync(config.profilesPath, { recursive: true });
+  fs.writeFileSync(reconnectFile(config), JSON.stringify(data), 'utf8');
+}
+
+function profileInfo(config, key) {
+  try {
+    const info = JSON.parse(fs.readFileSync(path.join(config.profilesPath, key, 'sf-session-manager.json'), 'utf8'));
+    return {
+      profileKey: key, orgId: info.orgId, userId: info.userId, username: info.username,
+      userName: info.userName, orgLabel: info.orgLabel, orgOrigin: info.orgOrigin, env: info.env || ''
+    };
+  } catch (_) { return null; }
+}
+
+function reconnectRequest(message) {
+  const config = readConfig();
+  const key = String(message.profileKey || '');
+  if (!PROFILE_KEY.test(key) || !profileInfo(config, key)) throw new Error('Unknown isolated profile.');
+  const data = readReconnects(config);
+  data[key] = Date.now();
+  writeReconnects(config, data);
+  return { ok: true };
+}
+
+function reconnectList() {
+  const config = readConfig();
+  const data = readReconnects(config);
+  const entries = Object.entries(data)
+    .map(([key, at]) => ({ ...profileInfo(config, key), requestedAt: new Date(at).toISOString() }))
+    .filter(e => e.orgId && e.userId);
+  return { ok: true, entries };
+}
+
+function reconnectClear(message) {
+  const config = readConfig();
+  const data = readReconnects(config);
+  delete data[String(message.profileKey || '')];
+  writeReconnects(config, data);
+  return { ok: true };
 }
 
 function writeMessage(payload) {
@@ -217,7 +281,7 @@ function launch(message) {
     // The fragment never leaves the browser; the extension in the new profile
     // reads it for the window banner.
     startUrl = pathToFileURL(signInFile).href + '#' +
-      new URLSearchParams({ org: orgLabel, user: userName, username, env }).toString();
+      new URLSearchParams({ org: orgLabel, user: userName, username, env, key }).toString();
     landingUsed = landing;
     const cleaner = spawn(process.execPath,
       ['-e', "setTimeout(()=>{try{require('fs').rmSync(process.argv[1],{force:true})}catch(e){}},20000)", signInFile],

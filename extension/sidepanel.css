@@ -127,3 +127,5 @@ footer{position:sticky;bottom:0;border-top:1px solid var(--line);background:var(
 .release-notes{font:12px/1.5 "Segoe UI",Arial,sans-serif;white-space:pre-wrap;overflow-wrap:anywhere;max-height:55vh;overflow:auto;margin:12px 0;color:var(--ink)}
 .release-actions{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .release-actions .primary{padding:7px 10px}
+
+.org-card.reconnect{border-color:#dd7a01;margin-bottom:10px}
