@@ -120,3 +120,10 @@ footer{position:sticky;bottom:0;border-top:1px solid var(--line);background:var(
 .act-detail{font-size:10.5px;color:var(--muted);margin-top:3px;overflow-wrap:anywhere}
 .act-meta{display:flex;flex-direction:column;align-items:flex-end;gap:4px;flex:none}
 .act-time{font-size:10.5px;color:var(--muted);white-space:nowrap}
+.release-card{border:1px solid var(--line);border-radius:12px;padding:12px;background:var(--bg)}
+.release-heading{display:flex;align-items:baseline;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.release-heading h2{font-size:15px;margin:0}
+.release-update{margin-top:8px;padding:8px 10px;border-radius:8px;background:var(--ok-bg);color:var(--ok);font-weight:700}
+.release-notes{font:12px/1.5 "Segoe UI",Arial,sans-serif;white-space:pre-wrap;overflow-wrap:anywhere;max-height:55vh;overflow:auto;margin:12px 0;color:var(--ink)}
+.release-actions{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.release-actions .primary{padding:7px 10px}

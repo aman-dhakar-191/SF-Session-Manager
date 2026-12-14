@@ -16,6 +16,7 @@
 <nav class="tabs" role="tablist">
   <button id="tab-orgs" class="tab active" role="tab" aria-selected="true" type="button">Orgs</button>
   <button id="tab-activity" class="tab" role="tab" aria-selected="false" type="button">Activity</button>
+  <button id="tab-releases" class="tab" role="tab" aria-selected="false" type="button">Release notes</button>
 </nav>
 
 <main>
@@ -60,6 +61,23 @@
     </div>
     <div id="activity-status" class="status" role="status"></div>
     <div id="activity" class="stack"></div>
+  </section>
+
+  <section id="releases-view" hidden>
+    <div class="section-head"><span>LATEST RELEASE</span></div>
+    <div id="release-status" class="status" role="status">Open this tab to check GitHub for updates.</div>
+    <article id="release-card" class="release-card" hidden>
+      <div class="release-heading">
+        <h2 id="release-version"></h2>
+        <span id="release-date" class="muted"></span>
+      </div>
+      <div id="release-update" class="release-update" hidden></div>
+      <pre id="release-notes" class="release-notes"></pre>
+      <div class="release-actions">
+        <button id="release-check" class="secondary small" type="button">Check again</button>
+        <button id="release-open" class="primary" type="button">View release on GitHub</button>
+      </div>
+    </article>
   </section>
 </main>
 

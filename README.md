@@ -13,6 +13,8 @@ Expand-Archive "$env:USERPROFILE\Downloads\SF-Session-Manager-Vx.y.z.zip" `
 
 Use the same command for both the initial install and updates. For a first install, load the `extension` folder as an unpacked extension in `edge://extensions`, then run `setup.ps1` to register the native host. For updates, reload the extension in `edge://extensions` and close any already-open isolated profile windows; do not rerun `setup.ps1` when keeping the same install folder.
 
+The **Release notes** tab checks GitHub for the latest release and shows its notes. If a newer version is available, **Get vX.Y.Z on GitHub** opens its release page so you can download the ZIP and use the extraction command above. Approve the `api.github.com` permission when Edge prompts; the extension cannot install or reload its own source.
+
 V3.6.1: (1) "Open the page I'm on" now follows your active tab live instead of the page captured at scan time. (2) Fixes the logout guard not arming since 3.5.1: the extension now recognises an isolated profile from its host-written sign-in page, and that page waits (up to ~6 s) for the extension to answer before signing in, so the guard is armed before you can reach Log Out. "Logout guard armed" appears in the Activity tab.
 
 # SF Session Manager V3.6.0

@@ -20,7 +20,8 @@
     "https://force.com/*",
     "https://*.visualforce.com/*",
     "https://*.vf.force.com/*",
-    "https://*.salesforce-setup.com/*"
+    "https://*.salesforce-setup.com/*",
+    "https://api.github.com/*"
   ],
   "background": {
     "service_worker": "background.js"

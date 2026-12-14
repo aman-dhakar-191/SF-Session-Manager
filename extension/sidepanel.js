@@ -2,6 +2,9 @@
 const $ = id => document.getElementById(id);
 const state = { orgs: [], selected: null, users: [], recentIds: [], launching: null, tab: 'orgs', usersOpen: false };
 const activity = { entries: [], filter: 'all' };
+const RELEASES_API = 'https://api.github.com/repos/aman-dhakar-191/SF-Session-Manager/releases/latest';
+const RELEASES_PAGE = 'https://github.com/aman-dhakar-191/SF-Session-Manager/releases';
+let latestRelease = null;
 
 function logEvent(entry) {
   try { chrome.runtime.sendMessage({ type: 'SFSM_LOG', entry }).catch(() => {}); } catch (_) {}
@@ -179,7 +182,8 @@ function applyView() {
   $('orgs-view').hidden = !(state.tab === 'orgs' && !state.usersOpen);
   $('users-section').hidden = !(state.tab === 'orgs' && state.usersOpen);
   $('activity-view').hidden = state.tab !== 'activity';
-  for (const name of ['orgs', 'activity']) {
+  $('releases-view').hidden = state.tab !== 'releases';
+  for (const name of ['orgs', 'activity', 'releases']) {
     const on = state.tab === name;
     $(`tab-${name}`).classList.toggle('active', on);
     $(`tab-${name}`).setAttribute('aria-selected', String(on));
@@ -190,6 +194,7 @@ function setTab(name) {
   state.tab = name;
   applyView();
   if (name === 'activity') loadActivity();
+  if (name === 'releases') loadLatestRelease();
 }
 
 async function loadUsers(org) {
@@ -366,8 +371,81 @@ function exportActivity() {
   setTimeout(() => URL.revokeObjectURL(url), 2000);
 }
 
+/* ---------- Releases ---------- */
+function parseVersion(value) {
+  const match = /^v?(\d+)\.(\d+)\.(\d+)$/.exec(String(value || ''));
+  if (!match) throw new Error(`Unsupported release version: ${value || '(empty)'}`);
+  return match.slice(1).map(Number);
+}
+
+function isNewerVersion(candidate, current) {
+  const latest = parseVersion(candidate);
+  const installed = parseVersion(current);
+  for (let i = 0; i < latest.length; i++) {
+    if (latest[i] !== installed[i]) return latest[i] > installed[i];
+  }
+  return false;
+}
+
+function renderLatestRelease(release) {
+  const installedVersion = chrome.runtime.getManifest().version;
+  const updateAvailable = isNewerVersion(release.tag_name, installedVersion);
+  latestRelease = release;
+  $('release-card').hidden = false;
+  $('release-version').textContent = release.tag_name;
+  $('release-date').textContent = release.published_at
+    ? new Date(release.published_at).toLocaleDateString()
+    : '';
+  $('release-update').hidden = !updateAvailable;
+  $('release-update').textContent = `Update available: you have v${installedVersion}.`;
+  $('release-notes').textContent = release.body || 'No release notes were provided.';
+  $('release-open').textContent = updateAvailable
+    ? `Get ${release.tag_name} on GitHub`
+    : 'View release on GitHub';
+  status(
+    $('release-status'),
+    updateAvailable ? 'A newer version is available.' : `You are up to date (v${installedVersion}).`
+  );
+}
+
+async function loadLatestRelease() {
+  const checkButton = $('release-check');
+  checkButton.disabled = true;
+  checkButton.textContent = 'Checking…';
+  status($('release-status'), 'Checking GitHub for the latest release…');
+  try {
+    const response = await fetch(RELEASES_API, {
+      headers: { Accept: 'application/vnd.github+json' },
+      cache: 'no-store'
+    });
+    if (!response.ok) throw new Error(`GitHub returned HTTP ${response.status}.`);
+    const release = await response.json();
+    if (!release || typeof release.tag_name !== 'string' ||
+        (release.body != null && typeof release.body !== 'string')) {
+      throw new Error('GitHub returned an invalid release response.');
+    }
+    renderLatestRelease(release);
+  } catch (error) {
+    status($('release-status'), `Could not check for updates: ${error.message}`, true);
+  } finally {
+    checkButton.disabled = false;
+    checkButton.textContent = 'Check again';
+  }
+}
+
 $('tab-orgs').addEventListener('click', () => setTab('orgs'));
 $('tab-activity').addEventListener('click', () => setTab('activity'));
+$('tab-releases').addEventListener('click', () => setTab('releases'));
+$('release-check').addEventListener('click', loadLatestRelease);
+$('release-open').addEventListener('click', async () => {
+  if (!latestRelease) return;
+  const url = `${RELEASES_PAGE}/tag/${encodeURIComponent(latestRelease.tag_name)}`;
+  try {
+    await chrome.tabs.create({ url });
+  } catch (error) {
+    status($('release-status'), `Could not open the GitHub release: ${error.message}`, true);
+  }
+});
 $('activity-refresh').addEventListener('click', loadActivity);
 $('activity-export').addEventListener('click', exportActivity);
 $('activity-clear').addEventListener('click', async () => {
