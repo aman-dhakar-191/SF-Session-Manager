@@ -95,6 +95,9 @@ async function liveLandingPath(org) {
 async function refreshLanding() {
   if (state.tab !== 'orgs' || !state.usersOpen || !state.selected) return;
   const landing = await liveLandingPath(state.selected);
+  const rec = String(landing || '').match(/^\/lightning\/r\/([A-Za-z][A-Za-z0-9_]{0,79})\/([A-Za-z0-9]{15}(?:[A-Za-z0-9]{3})?)\/view/);
+  const record = rec ? { object: rec[1], id: rec[2] } : null;
+  if ((record?.id || null) !== (state.record?.id || null)) { state.record = record; renderUsers(); }
   $('same-page-row').hidden = !landing;
   $('same-path').textContent = landing ? decodeURIComponent(landing).slice(0, 120) : '';
   $('same-path').title = landing || '';
@@ -462,6 +465,13 @@ function userCard(user) {
   cmp.addEventListener('click', () => pickForCompare(user));
   const buttons = make('div', 'user-buttons');
   buttons.append(btn, cmp);
+  if (state.record) {
+    const why = make('button', 'secondary small compare-btn', 'Record access');
+    why.type = 'button';
+    why.title = `Why can ${user.Name} see (or not see) the ${state.record.object} open in your tab?`;
+    why.addEventListener('click', () => openRecordAccess(user, state.record));
+    buttons.append(why);
+  }
   card.append(avatar, info, buttons);
   return card;
 }
@@ -607,6 +617,46 @@ function renderCompare(r) {
   });
   actions.append(copy);
   body.append(actions);
+}
+
+/* ---------- Why can this user see this record ---------- */
+async function openRecordAccess(user, record) {
+  state.compareOpen = true; applyView();
+  $('compare-title').textContent = `Can ${user.Name} see this ${record.object}?`;
+  $('compare-body').replaceChildren();
+  status($('compare-status'), 'Checking their access to the record…');
+  try {
+    const r = await chrome.runtime.sendMessage({ type: 'SFSM_RECORD_ACCESS', apiOrigin: state.selected.apiOrigin, userId: user.Id, recordId: record.id, object: record.object });
+    if (!r?.ok) throw new Error(r?.error || 'Access check failed.');
+    status($('compare-status'), '');
+    renderRecordAccess(r);
+  } catch (e) {
+    status($('compare-status'), friendlyError(e.message), true);
+  }
+}
+
+function renderRecordAccess(r) {
+  const body = $('compare-body');
+  const verdict = make('article', 'org-card compare-part');
+  const can = r.access.edit ? 'can see and edit' : r.access.read ? 'can see but not edit' : "can't see";
+  verdict.append(make('div', 'org-name', `${r.user.Name} ${can} this record.`));
+  const chips = make('div', 'user-chips');
+  [['Read', r.access.read], ['Edit', r.access.edit], ['Delete', r.access.del]].forEach(([n, ok]) =>
+    chips.append(make('span', `pill ${ok ? 'ok' : 'warn'}`, `${n}: ${ok ? 'yes' : 'no'}`)));
+  verdict.append(chips);
+  verdict.append(make('div', 'muted small-note', `${r.object} ${r.recordId} · ${r.user.profile}${r.user.role ? ` · ${r.user.role}` : ''}`));
+  body.append(verdict);
+  const list = (title, items) => {
+    if (!items.length) return;
+    const s = make('article', 'org-card compare-part');
+    s.append(make('div', 'org-name', title));
+    const ul = make('ul', 'reason-list');
+    items.forEach(t => ul.append(make('li', null, t)));
+    s.append(ul);
+    body.append(s);
+  };
+  list(r.access.read ? 'Why they have access' : 'What gives access here', r.reasons);
+  list('Also worth knowing', r.notes);
 }
 
 async function launchProfile(org, user, btn) {
