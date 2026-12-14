@@ -246,7 +246,11 @@ function windowInfoFrom(url) {
     const h = new URLSearchParams(new URL(url).hash.slice(1));
     const pick = (key, max) => String(h.get(key) || '').slice(0, max);
     const env = pick('env', 20);
-    const info = { org: pick('org', 90), user: pick('user', 90), username: pick('username', 254), env: WINDOW_ENVS.has(env) ? env : '' };
+    const key = pick('key', 24);
+    const info = {
+      org: pick('org', 90), user: pick('user', 90), username: pick('username', 254),
+      env: WINDOW_ENVS.has(env) ? env : '', key: /^[a-f0-9]{24}$/.test(key) ? key : ''
+    };
     return info.org || info.user ? info : null;
   } catch (_) { return null; }
 }
@@ -329,9 +333,23 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
 
-  if (message.type === 'SFSM_LOG' || message.type === 'SFSM_ACTIVITY' || message.type === 'SFSM_ACTIVITY_CLEAR') {
+  if (message.type === 'SFSM_RECONNECT_REQUEST') {
+    // From an isolated window whose session ended (login-as-helper.js).
+    chrome.storage.local.get('sfsmWindow').then(({ sfsmWindow }) => {
+      if (!sfsmWindow?.key) { sendResponse({ ok: false, error: 'This window was not opened by SF Session Manager.' }); return; }
+      chrome.runtime.sendNativeMessage(NATIVE_HOST, { action: 'reconnect_request', profileKey: sfsmWindow.key }, response => {
+        const lastError = chrome.runtime.lastError;
+        sendResponse(lastError ? { ok: false, error: lastError.message } : (response || { ok: false, error: 'Native host returned no response.' }));
+      });
+    }).catch(error => sendResponse({ ok: false, error: error.message }));
+    return true;
+  }
+
+  if (['SFSM_LOG', 'SFSM_ACTIVITY', 'SFSM_ACTIVITY_CLEAR', 'SFSM_RECONNECTS', 'SFSM_RECONNECT_CLEAR'].includes(message.type)) {
     const payload = message.type === 'SFSM_LOG' ? { action: 'log', entry: message.entry }
       : message.type === 'SFSM_ACTIVITY' ? { action: 'activity', limit: message.limit }
+      : message.type === 'SFSM_RECONNECTS' ? { action: 'reconnect_list' }
+      : message.type === 'SFSM_RECONNECT_CLEAR' ? { action: 'reconnect_clear', profileKey: String(message.profileKey || '') }
       : { action: 'clear_activity' };
     chrome.runtime.sendNativeMessage(NATIVE_HOST, payload, response => {
       const lastError = chrome.runtime.lastError;

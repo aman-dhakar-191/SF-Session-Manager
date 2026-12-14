@@ -150,6 +150,7 @@ async function scan() {
     if (!result.length) { status($('status'), 'No Salesforce org tabs found. Open Salesforce in this browser and rescan.'); return; }
     status($('status'), '');
     renderOrgs();
+    loadReconnects();
     const ready = result.filter(o => o.status === 'authenticated').length;
     logEvent({ type: 'scan', level: 'info', message: `Scanned Salesforce tabs: ${ready} of ${result.length} orgs ready` });
     result.filter(o => o.status !== 'authenticated').forEach(o => logEvent({
@@ -159,6 +160,65 @@ async function scan() {
     status($('status'), e.message, true);
   } finally {
     refresh.classList.remove('spin');
+  }
+}
+
+/* ---------- Reconnect requests from signed-out Login As windows ---------- */
+async function loadReconnects() {
+  let entries = [];
+  try {
+    const r = await chrome.runtime.sendMessage({ type: 'SFSM_RECONNECTS' });
+    if (r?.ok && Array.isArray(r.entries)) entries = r.entries;
+  } catch (_) {}
+  state.reconnects = entries;
+  renderReconnects();
+}
+
+function renderReconnects() {
+  const box = $('reconnects');
+  box.replaceChildren();
+  for (const entry of state.reconnects || []) {
+    const org = state.orgs.find(o => String(o.apiOrigin || '').toLowerCase() === String(entry.orgOrigin || '').toLowerCase());
+    const ready = org?.status === 'authenticated';
+    const card = make('article', 'org-card reconnect');
+    card.append(make('div', 'org-name', `${entry.userName || entry.username || 'A user'} was signed out`));
+    card.append(make('div', 'muted', ready
+      ? `${entry.orgLabel || shortHost(entry.orgOrigin)}: your admin session is back, so you can reconnect.`
+      : `${entry.orgLabel || shortHost(entry.orgOrigin)}: sign in to this org in a tab, then rescan.`));
+    const actions = make('div', 'actions');
+    const go = make('button', 'primary', 'Reconnect');
+    go.type = 'button';
+    go.disabled = !ready || state.launching != null;
+    go.addEventListener('click', async () => {
+      go.disabled = true; go.textContent = 'Opening…';
+      try {
+        const result = await chrome.runtime.sendMessage({
+          type: 'SFSM_LAUNCH',
+          payload: {
+            action: 'launch', userId: entry.userId, orgId: entry.orgId,
+            username: entry.username, userName: entry.userName,
+            orgLabel: entry.orgLabel, orgOrigin: org.origin, env: entry.env || orgEnv(org)
+          }
+        });
+        if (!result?.ok) throw new Error(result?.error || 'Native host launch failed.');
+        await chrome.runtime.sendMessage({ type: 'SFSM_RECONNECT_CLEAR', profileKey: entry.profileKey });
+        toast(`${entry.userName}: reconnected in a new window. Close the signed-out one.`);
+        logEvent({ type: 'launch', level: 'info', message: `Reconnected ${entry.userName}`, org: entry.orgLabel, user: entry.userName, username: entry.username });
+        loadReconnects();
+      } catch (e) {
+        toast(e.message, true);
+        go.disabled = false; go.textContent = 'Reconnect';
+      }
+    });
+    const dismiss = make('button', 'secondary', 'Dismiss');
+    dismiss.type = 'button';
+    dismiss.addEventListener('click', async () => {
+      await chrome.runtime.sendMessage({ type: 'SFSM_RECONNECT_CLEAR', profileKey: entry.profileKey });
+      loadReconnects();
+    });
+    actions.append(go, dismiss);
+    card.append(actions);
+    box.append(card);
   }
 }
 
@@ -568,6 +628,7 @@ chrome.tabs.onUpdated.addListener((_id, info) => {
 window.addEventListener('focus', () => {
   refreshLanding();
   prioritizeActiveOrg();
+  loadReconnects();
 });
 
 $('refresh').addEventListener('click', scan);

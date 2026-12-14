@@ -94,7 +94,53 @@
     applyTitle();
     new MutationObserver(applyTitle).observe(document.head || document.documentElement, { subtree: true, childList: true, characterData: true });
   }
-  const startBanner = () => { addBanner(); };
+  // Signed-out card (isolated windows only): when the shared admin session has
+  // ended, Salesforce shows its login page here. Offer to reconnect: the side
+  // panel in the admin window then signs this same profile in again.
+  function looksLikeLoginPage() {
+    return !!(document.querySelector('form#login_form, form[name="login"]') ||
+      (document.getElementById('username') && document.getElementById('password')));
+  }
+  async function addSignedOutCard() {
+    let data;
+    try { data = await chrome.storage.local.get(['sfsmIsolated', 'sfsmWindow']); } catch (_) { return; }
+    if (!data.sfsmIsolated || !looksLikeLoginPage() || document.getElementById('sfsm-signed-out')) return;
+    const who = data.sfsmWindow?.user || 'this user';
+    const card = document.createElement('div');
+    card.id = 'sfsm-signed-out';
+    card.style.cssText = 'position:fixed;z-index:2147483647;right:22px;top:22px;width:330px;background:#102a43;color:#fff;padding:16px;border-radius:12px;box-shadow:0 8px 30px #0006;font:13px/1.45 Segoe UI,Arial,sans-serif;';
+    const title = document.createElement('div');
+    title.textContent = 'SF Session Manager · Signed out';
+    title.style.cssText = 'font-weight:700;margin-bottom:6px;';
+    const text = document.createElement('div');
+    text.textContent = `Your admin session has ended, so the window for ${who} was signed out. Don't sign in here: this window would then be signed in as you, not as ${who}.`;
+    text.style.cssText = 'margin-bottom:10px;';
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = `Reconnect as ${who}`;
+    button.style.cssText = 'background:#21a0ff;color:#06243b;border:0;border-radius:7px;padding:9px 11px;font-weight:700;cursor:pointer;margin-right:6px;';
+    const close = document.createElement('button');
+    close.type = 'button';
+    close.textContent = 'Close window';
+    close.style.cssText = 'background:transparent;color:#fff;border:1px solid #fff6;border-radius:7px;padding:8px 11px;cursor:pointer;';
+    close.addEventListener('click', () => window.close());
+    button.addEventListener('click', async () => {
+      button.disabled = true;
+      try {
+        const r = await chrome.runtime.sendMessage({ type: 'SFSM_RECONNECT_REQUEST' });
+        if (!r?.ok) throw new Error(r?.error || 'No response from the extension.');
+        text.textContent = 'Go to your admin window and open the SF Session Manager side panel. Sign in to Salesforce there first if your admin tab is signed out too, then click Reconnect. A fresh window opens as this user, and you can close this one.';
+        button.textContent = 'Reconnect requested';
+      } catch (error) {
+        text.textContent = `Could not request a reconnect: ${error.message}. Click Login As for ${who} again in your admin window instead.`;
+        button.disabled = false;
+      }
+    });
+    card.append(title, text, button, close);
+    (document.body || document.documentElement).append(card);
+  }
+
+  const startBanner = () => { addBanner(); addSignedOutCard(); };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', startBanner, { once: true });
   else startBanner();
 
