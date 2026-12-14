@@ -4,6 +4,7 @@ Newest first. Versions before 3.4.2 have no notes.
 
 ## Unreleased
 
+- Experience Cloud: external users have a Site button that logs in to their Experience Cloud site as them, in their own window, the same as "Log in to Experience as User" on the Contact. If they belong to several sites, you pick one.
 - Personas: click the star next to a user to save them as a persona such as "Sales Rep". In any org, click the persona above the user list to find the matching user (same username without the sandbox suffix first, then profile and role).
 - Side by side: pick 2 to 4 users and open them at once, tiled across the screen, on the page you're on. Handy for checking how one record looks to different users.
 - Record access: when your admin tab is on a record, each user has a Record access button that says whether they can read, edit or delete it and why (ownership, View All or Modify All, the org-wide default, a sharing rule, a manual share, a team or a group).

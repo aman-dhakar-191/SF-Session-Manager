@@ -67,6 +67,11 @@ Tick **Open the page I'm on** to open the same record or page you're on as that 
 - **Close the window** when you're done with a user. Don't use Salesforce's **Log Out** there: the new window shares your admin session, so logging out would sign your admin tab out too. The extension blocks that button and offers to close the window instead.
 - Each user keeps their own window profile, so opening the same user again is quick.
 - Each window has a coloured frame and a label with the org and user. Red with **PRODUCTION** means you're working in production.
+- **Compare**: click it on one user and then another to see where their access differs. **Copy as CSV** puts it on the clipboard.
+- **Record access**: when your admin tab is on a record, this shows whether a user can read, edit or delete it, and why.
+- **Side by side…**: tick 2 to 4 users to open them at once, tiled across the screen, on the page you're on.
+- **Personas**: click the star next to a user to save them (for example "Sales Rep"). In any other org, click the persona above the list to find the matching user.
+- **Site**: external users get a Site button that logs in to their Experience Cloud site as them. The coloured frame and the signed-out card don't show on site pages (`*.my.site.com` or your own domain), because the extension only runs on Salesforce's own domains.
 - Use the **profile**, **role** and **type** menus under the search box to narrow the user list. Integration and automated users are hidden unless you untick **Hide integration users**.
 - The **Activity** tab lists every Login As, scan and problem, with search and CSV export.
 - The **Release notes** tab tells you when a newer version is out.

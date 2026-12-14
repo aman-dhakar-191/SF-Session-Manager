@@ -456,6 +456,22 @@ async function recordAccess(apiOrigin, userId, recordId, objectName) {
   };
 }
 
+// ---- Experience Cloud: the sites (Networks) an external user belongs to, and
+// their Contact, which Salesforce's "Log in to Experience as User" needs.
+async function userSites(apiOrigin, userId) {
+  if (!USER_ID.test(userId)) throw new Error('Invalid Salesforce User ID.');
+  const sid = await getSid(apiOrigin);
+  const user = (await query(apiOrigin, sid, `SELECT Id, ContactId FROM User WHERE Id = '${userId}'`)).records?.[0];
+  if (!user?.ContactId) throw new Error('This user has no Contact, so they are not an Experience Cloud user.');
+  const members = (await query(apiOrigin, sid,
+    `SELECT NetworkId, Network.Name, Network.Status FROM NetworkMember WHERE MemberId = '${userId}' ORDER BY Network.Name LIMIT 50`)).records || [];
+  return {
+    ok: true,
+    contactId: user.ContactId,
+    sites: members.map(m => ({ id: m.NetworkId, name: m.Network?.Name || m.NetworkId, status: m.Network?.Status || '' }))
+  };
+}
+
 // ---- Personas: find the user in this org who best matches a saved persona.
 // The same person's username usually differs only by a sandbox suffix
 // (jane@acme.com in production, jane@acme.com.uat in a sandbox), so the part
@@ -620,6 +636,13 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     discoverTabs()
       .then(sendResponse)
       .catch(error => sendResponse({ error: error.message || String(error) }));
+    return true;
+  }
+
+  if (message.type === 'SFSM_USER_SITES') {
+    userSites(String(message.apiOrigin || ''), String(message.userId || ''))
+      .then(sendResponse)
+      .catch(error => sendResponse({ ok: false, error: error.message || String(error) }));
     return true;
   }
 
