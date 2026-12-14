@@ -132,3 +132,4 @@ footer{position:sticky;bottom:0;border-top:1px solid var(--line);background:var(
 .user-filters{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;align-items:center}
 .user-filters select{flex:1 1 30%;min-width:0;font:inherit;font-size:11px;padding:5px 6px;border:1px solid var(--line);border-radius:7px;background:var(--surface);color:var(--ink)}
 .user-filters .hide-int{font-size:11px;color:var(--muted);display:flex;gap:5px;align-items:center}
+.small-note{font-size:10.5px;margin-top:3px}
