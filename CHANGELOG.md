@@ -4,6 +4,7 @@ Newest first. Versions before 3.4.2 have no notes.
 
 ## Unreleased
 
+- The README and the side panel now say why this beats Salesforce's own Login As: your admin tab stays signed in as you, even in orgs with "Force relogin after Login-As-User" on. The README also covers the window frame, the user filters and reconnecting a signed-out window.
 - The user list has filters for profile, role and internal or external users, and hides integration and automated users by default. In orgs with more than 200 active users, the filters search the whole org.
 - When your admin session ends, a Login As window that gets signed out shows a "Reconnect" card instead of a bare login page. The side panel then lists the signed-out user and opens a fresh window as them once your admin tab is signed in again.
 - Login As windows now show a coloured frame and a label with the environment, org and user (red and "PRODUCTION" for production), and the window title starts with the user's name, so windows are easy to tell apart.

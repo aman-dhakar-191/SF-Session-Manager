@@ -2,6 +2,8 @@
 
 SF Session Manager is a Microsoft Edge extension for Salesforce **Login As**. Each user you log in as gets their own separate browser profile, so their cookies never mix with your admin tab and you can keep several users open side by side. It works like Salesforce Inspector Reloaded's Login As, but in a persistent window instead of incognito.
 
+**Why not Salesforce's own Login As?** With the built-in button, your own tab turns into the other user, you can only be one user at a time, and in orgs with **Force relogin after Login-As-User** turned on (the default in newer orgs), logging out of that user signs you out of Salesforce completely. With SF Session Manager your admin tab stays signed in as you, each user opens in their own window, and you never have to sign back in to get back to yourself.
+
 It runs on Windows. Google Chrome also works, but Edge is the browser it is tested on.
 
 ## Before you start
@@ -64,6 +66,8 @@ Tick **Open the page I'm on** to open the same record or page you're on as that 
 
 - **Close the window** when you're done with a user. Don't use Salesforce's **Log Out** there: the new window shares your admin session, so logging out would sign your admin tab out too. The extension blocks that button and offers to close the window instead.
 - Each user keeps their own window profile, so opening the same user again is quick.
+- Each window has a coloured frame and a label with the org and user. Red with **PRODUCTION** means you're working in production.
+- Use the **profile**, **role** and **type** menus under the search box to narrow the user list. Integration and automated users are hidden unless you untick **Hide integration users**.
 - The **Activity** tab lists every Login As, scan and problem, with search and CSV export.
 - The **Release notes** tab tells you when a newer version is out.
 
@@ -80,7 +84,8 @@ You don't need to run `setup.ps1` again unless you moved the folder or removed a
 - **"Specified native messaging host not found"** or nothing happens on Login As: `setup.ps1` hasn't run, or the extension ID changed. Run step 3 again with the ID shown in `edge://extensions`, then restart Edge.
 - **The org shows a session problem**: click **Reload tab & rescan** on its card. If it persists, sign in to that org again in your normal tab.
 - **The new window asks you to sign in**: your admin session couldn't be handed over. Sign in as your admin there; the helper on the user's Setup page then offers **Find Salesforce Login action**, which clicks Salesforce's own Login button for you.
-- **A user isn't in the list**: the list shows the first 200 active users. Type 2 or more letters to search every active user in the org.
+- **A user isn't in the list**: the list shows the first 200 active users. Type 2 or more letters, or pick a filter, to search every active user in the org. Integration users are hidden until you untick **Hide integration users**.
+- **A Login As window shows "Signed out"**: your admin session ended (it timed out or you logged out in your admin tab). Don't sign in on that page, because the window would then be you, not the user. Sign in to the org again in your admin tab if needed, open the side panel and click **Reconnect** on the signed-out user.
 - **Logs**: `%LOCALAPPDATA%\SFSessionManager\logs` holds `host.log` and `activity.jsonl`.
 
 ## How your admin session is handled
