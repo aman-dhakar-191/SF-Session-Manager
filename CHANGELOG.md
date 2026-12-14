@@ -1,0 +1,66 @@
+# Changelog
+
+Newest first. Versions before 3.4.2 have no notes.
+
+## Unreleased
+
+- Searching the user list now also searches Salesforce, so orgs with more than 200 active users can find everyone.
+- Removed the old launch page path (`launch.html`, `launch.js`, `launch-redirect.js`, the `/sfsm-launch` redirect and the native host's `handoff` action), unused since 3.5.1, plus the unreferenced `salesforce-bridge.js` and `title.js`. Because the content-script list changed, the next Login As for each user opens a fresh isolated profile once.
+- `setup.ps1` now finds Edge in `Program Files (x86)`, picks the browser itself when only one is installed, and explains a missing Node.js.
+- README rewritten as a first-time install guide; version history moved here.
+
+## 4.0.0 to 4.0.2
+
+Added the GitHub release workflow and the **Release notes** tab that checks for a newer version, and the side panel now puts the active Salesforce org first.
+
+## 3.6.1
+
+(1) "Open the page I'm on" now follows your active tab live instead of the page captured at scan time. (2) Fixes the logout guard not arming since 3.5.1: the extension now recognises an isolated profile from its host-written sign-in page, and that page waits (up to ~6 s) for the extension to answer before signing in, so the guard is armed before you can reach Log Out. "Logout guard armed" appears in the Activity tab.
+
+## 3.6.0
+
+Adds an **Activity** tab: every Login As (org, user, new/existing profile, page opened), org scans and session problems, user loads, and blocked logouts, with Logins/Problems filters, search, CSV export and Clear. The native host keeps the log in `activity.jsonl` next to `host.log`, so isolated windows and the main profile share one log. Session IDs are never recorded (anything that looks like one is redacted). It keeps roughly the last 1,500 entries.
+
+## 3.5.1
+
+The sign-in step no longer depends on the extension running inside the new profile. The native host writes a small one-time local page that POSTs the admin session to frontdoor and continues to Salesforce's Login As, opens it directly, and deletes it about 20 seconds later (stale ones are also swept on the next launch). Fixes the window that stopped on Salesforce's "URL No Longer Exists" page. The extension is still loaded in that profile for the logout guard.
+
+## 3.5.0
+
+Login As can open the same page your admin tab is on (record, list, Setup page) as the selected user. The "Open the page I'm on" checkbox in the user list controls it. The target user still needs access to that page; otherwise Salesforce shows its normal access message.
+
+## 3.4.9
+
+Isolated profiles are keyed by a fingerprint of the extension's permissions (not its version). If an update changes permissions, Edge disables the extension inside already-existing isolated profiles (nobody can approve the prompt there), so a changed fingerprint opens a fresh profile instead. Profiles created by older versions are abandoned and can be deleted from your profiles folder. In a new profile, click "Not now" on Edge's "Turn off extensions in developer mode" prompt: choosing "Turn off extensions" disables this extension in that profile.
+
+## 3.4.8
+
+Adds a content-script path (`launch-redirect.js`) as a second way to forward the `/sfsm-launch` start page to the launch page, plus console logging in the background service worker for diagnosing a stuck launch.
+
+## 3.4.7
+
+A brand-new isolated profile can open its first tab before the extension has loaded, which showed "ERR_BLOCKED_BY_CLIENT" until you pressed Refresh. The window now starts on a plain `https://<org>/sfsm-launch#...` page and the extension sends that tab to its launch page as soon as it is running. Profiles are per user again (the per-version profiles from 3.4.6 are gone).
+
+## 3.4.6
+
+Isolated profiles are now created per extension version. An existing Edge profile disables the extension when an update adds permissions, which showed up as "ERR_BLOCKED_BY_CLIENT" on the launch page. Old profile folders under your profiles path can be deleted after updating.
+
+## 3.4.5
+
+Isolated profiles share your admin's server-side session (that is how the handoff skips the login page), so logging out in one logged the admin out everywhere. The isolated profile now redirects Salesforce's `/secur/logout.jsp` to a page that offers to close the window instead. Close the window when you are done.
+
+## 3.4.4
+
+Redesigns the side panel: org cards sorted ready-first with environment chips (Sandbox/Developer/Scratch), a one-click "Reload tab & rescan" for stale sessions, user cards with initials avatars and profile chips, a Recent section per org, sticky search (Enter launches when exactly one match), an "Opening…" state, toast confirmations, and light/dark themes.
+
+## 3.4.3
+
+Works like Salesforce Inspector Reloaded's Login As, but in a separate persistent profile instead of incognito: your admin session is handed once to the new isolated profile (private temp file, deleted on read, 2-minute expiry, never on the command line or in logs), signed in via frontdoor, then Salesforce's own `servlet.su` Login As runs for the selected user. Cookies never mix with your normal profile. This replaces the old rule that the SID was never sent to the native host. If the handoff fails it falls back to the normal sign-in + helper flow below.
+
+## 3.4.2
+
+Fixes the helper not finding the Login action: Lightning Setup renders the user record in an iframe, so the helper now runs in all frames (new `webNavigation` permission), also recognises `<input type="button" value="Login">`, and reports how many frames it scanned.
+
+## 3.4.1
+
+Fixed the Login As launch destination. Salesforce Lightning Setup is opened on the org's matching `my.salesforce-setup.com` host instead of sending the Setup route to `my.salesforce.com`, which could redirect to a separate login page.

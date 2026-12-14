@@ -66,7 +66,6 @@ function readActivity(limit) {
 
 function handle(request) {
   switch (request && request.action) {
-    case 'handoff': return handoff(request);
     case 'log': appendActivity(request.entry); return { ok: true };
     case 'activity': return { ok: true, entries: readActivity(request.limit) };
     case 'clear_activity': {
@@ -101,12 +100,7 @@ function validateSalesforceOrigin(value) {
   return url.origin;
 }
 
-const HANDOFF_TTL_MS = 2 * 60 * 1000;
-
-function handoffPath(config, token) {
-  return path.join(config.profilesPath, `handoff-${token}.json`);
-}
-
+// Sweeps leftover sign-in pages (and handoff files from versions before 3.5.1).
 function cleanupStaleHandoffs(config) {
   try {
     for (const name of fs.readdirSync(config.profilesPath)) {
@@ -115,20 +109,6 @@ function cleanupStaleHandoffs(config) {
       if (Date.now() - fs.statSync(file).mtimeMs > 60 * 1000) fs.rmSync(file, { force: true });
     }
   } catch (_) {}
-}
-
-// One-time read: the file is deleted before the secret is returned.
-function handoff(message) {
-  const config = JSON.parse(fs.readFileSync(CONFIG_PATH, 'utf8').replace(/^\uFEFF/, ''));
-  const token = String(message.token || '');
-  if (!/^[a-f0-9]{32}$/.test(token)) throw new Error('Invalid handoff token.');
-  const file = handoffPath(config, token);
-  if (!fs.existsSync(file)) throw new Error('Handoff expired or already used.');
-  let data;
-  try { data = JSON.parse(fs.readFileSync(file, 'utf8')); } finally { fs.rmSync(file, { force: true }); }
-  if (Date.now() - data.createdAt > HANDOFF_TTL_MS) throw new Error('Handoff expired.');
-  log(`handoff consumed token=${token.slice(0, 6)}…`);
-  return { ok: true, sid: data.sid, orgOrigin: data.orgOrigin };
 }
 
 function launch(message) {
@@ -169,9 +149,9 @@ function launch(message) {
   // Setup session.
   const setupOrigin = orgOrigin.replace(/\.my\.salesforce\.com$/i, '.my.salesforce-setup.com');
   const loginAsUrl = `${setupOrigin}/lightning/setup/ManageUsers/page?address=${encodeURIComponent('/' + userId)}`;
-  // Admin session handoff (never on the command line, never logged): a private
-  // one-time file that the new profile's launch page reads and deletes. The
-  // launch page signs in via frontdoor, then runs Salesforce's own Login As.
+  // Admin session handoff (never on the command line, never logged): see the
+  // sign-in page below, which signs in via frontdoor and then runs Salesforce's
+  // own Login As.
   const sid = String(message.sid || '');
   const extensionId = /^[a-p]{32}$/.test(String(message.extensionId || '')) ? String(message.extensionId) : '';
   let startUrl = loginAsUrl;

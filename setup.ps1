@@ -7,13 +7,19 @@ $HostCmd = Join-Path $HostDir "run-host.cmd"
 $HostManifestPath = Join-Path $HostDir "com.sf_session_manager.json"
 $ConfigPath = Join-Path $ProjectRoot "config.json"
 
-Write-Host "`nSF Session Manager V2.1 setup" -ForegroundColor Cyan
+$Version = (Get-Content -Raw (Join-Path $ExtensionPath "manifest.json") | ConvertFrom-Json).version
+Write-Host "`nSF Session Manager v$Version setup" -ForegroundColor Cyan
+
+$NodeCommand = Get-Command node.exe -ErrorAction SilentlyContinue
+if (-not $NodeCommand) {
+    throw "Node.js was not found. Install the LTS version from https://nodejs.org, close and reopen PowerShell, then run this script again."
+}
+$Node = $NodeCommand.Source
+
 $ExtensionId = Read-Host "Paste the extension ID from edge://extensions or chrome://extensions"
 if ($ExtensionId -notmatch '^[a-p]{32}$') {
     throw "Extension ID format is invalid. Load the unpacked extension first."
 }
-
-$Node = (Get-Command node.exe -ErrorAction Stop).Source
 
 $ChromeCandidates = @(
     "$env:ProgramFiles\Google\Chrome\Application\chrome.exe",
@@ -21,17 +27,26 @@ $ChromeCandidates = @(
     "$env:LOCALAPPDATA\Google\Chrome\Application\chrome.exe"
 )
 $EdgeCandidates = @(
-    "$env:ProgramFiles(x86)\Microsoft\Edge\Application\msedge.exe",
+    "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe",
     "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe",
     "$env:LOCALAPPDATA\Microsoft\Edge\Application\msedge.exe"
 )
 $Chrome = $ChromeCandidates | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
 $Edge = $EdgeCandidates | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
 
-Write-Host "`nWhich browser has the SF Session Manager extension installed?"
-if ($Chrome) { Write-Host "1. Google Chrome" }
-if ($Edge) { Write-Host "2. Microsoft Edge" }
-$Choice = Read-Host "Enter browser number"
+if (-not $Edge -and -not $Chrome) {
+    throw "Neither Microsoft Edge nor Google Chrome was found in its usual install folder."
+}
+if ($Edge -and -not $Chrome) {
+    $Choice = "2"
+} elseif ($Chrome -and -not $Edge) {
+    $Choice = "1"
+} else {
+    Write-Host "`nWhich browser has the SF Session Manager extension installed?"
+    if ($Chrome) { Write-Host "1. Google Chrome" }
+    if ($Edge) { Write-Host "2. Microsoft Edge" }
+    $Choice = Read-Host "Enter browser number"
+}
 if ($Choice -eq "1" -and $Chrome) {
     $BrowserPath = $Chrome
     $BrowserName = "Chrome"
@@ -59,7 +74,7 @@ $config | ConvertTo-Json -Depth 5 | Set-Content -Encoding UTF8 $ConfigPath
 
 $manifest = @{
     name = "com.sf_session_manager"
-    description = "SF Session Manager V2.1 local browser profile launcher"
+    description = "SF Session Manager local browser profile launcher"
     path = $HostCmd
     type = "stdio"
     allowed_origins = @("chrome-extension://$ExtensionId/")
@@ -76,9 +91,9 @@ foreach ($RegistryPath in $RegistryPaths) {
     Set-Item -Path $RegistryPath -Value $HostManifestPath
 }
 
-Write-Host "`nV2.1 setup complete." -ForegroundColor Green
+Write-Host "`nSetup complete." -ForegroundColor Green
 Write-Host "Browser: $BrowserName ($BrowserPath)"
 Write-Host "Node: $Node"
 Write-Host "Extension ID: $ExtensionId"
 Write-Host "Native host registered for Chrome and Edge."
-Write-Host "Restart $BrowserName, then reload your Salesforce tab."
+Write-Host "Close every $BrowserName window, open it again, then reload your Salesforce tab."

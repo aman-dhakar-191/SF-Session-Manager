@@ -1,6 +1,6 @@
 'use strict';
 const $ = id => document.getElementById(id);
-const state = { orgs: [], selected: null, users: [], recentIds: [], launching: null, tab: 'orgs', usersOpen: false };
+const state = { orgs: [], selected: null, users: [], truncated: false, remote: null, recentIds: [], launching: null, tab: 'orgs', usersOpen: false };
 const activity = { entries: [], filter: 'all' };
 const RELEASES_API = 'https://api.github.com/repos/aman-dhakar-191/SF-Session-Manager/releases/latest';
 const RELEASES_PAGE = 'https://github.com/aman-dhakar-191/SF-Session-Manager/releases';
@@ -241,7 +241,7 @@ function setTab(name) {
 }
 
 async function loadUsers(org) {
-  state.selected = org; state.users = [];
+  state.selected = org; state.users = []; state.truncated = false; state.remote = null;
   showView(true);
   $('selected-org').textContent = org.orgName || org.orgHost;
   $('selected-user').textContent = `Signed in as ${org.username || 'unknown user'}`;
@@ -254,6 +254,7 @@ async function loadUsers(org) {
     const result = await chrome.runtime.sendMessage({ type: 'SFSM_QUERY_USERS', apiOrigin: org.apiOrigin });
     if (!result?.ok) throw new Error(result?.error || 'User query failed.');
     state.users = result.users || [];
+    state.truncated = !!result.truncated;
     status($('user-status'), '');
     renderUsers();
     $('search').focus();
@@ -265,6 +266,39 @@ async function loadUsers(org) {
 
 function matches(user, q) {
   return `${user.Name} ${user.Username} ${user.Profile?.Name || ''}`.toLowerCase().includes(q);
+}
+
+// Users matching the search box: the loaded list, plus (when the org has more
+// active users than were loaded) the results of a Salesforce-side search.
+function visibleUsers(q) {
+  const local = state.users.filter(u => matches(u, q));
+  if (!q || state.remote?.q !== q) return local;
+  const seen = new Set(local.map(u => u.Id));
+  return [...local, ...state.remote.users.filter(u => !seen.has(u.Id))]
+    .sort((a, b) => String(a.Name).localeCompare(String(b.Name)));
+}
+
+let remoteTimer;
+let remoteSeq = 0;
+function searchOrgUsers() {
+  clearTimeout(remoteTimer);
+  const org = state.selected;
+  const q = $('search').value.trim().toLowerCase();
+  if (!org || !state.truncated || q.length < 2 || state.remote?.q === q) return;
+  remoteTimer = setTimeout(async () => {
+    const seq = ++remoteSeq;
+    status($('user-status'), 'Searching all active users in this org…');
+    try {
+      const result = await chrome.runtime.sendMessage({ type: 'SFSM_QUERY_USERS', apiOrigin: org.apiOrigin, search: q });
+      if (seq !== remoteSeq || state.selected !== org) return;
+      if (!result?.ok) throw new Error(result?.error || 'User search failed.');
+      state.remote = { q, users: result.users || [], truncated: !!result.truncated };
+      status($('user-status'), '');
+      if ($('search').value.trim().toLowerCase() === q) renderUsers();
+    } catch (e) {
+      if (seq === remoteSeq) status($('user-status'), e.message, true);
+    }
+  }, 350);
 }
 
 function userCard(user) {
@@ -293,8 +327,12 @@ function renderUsers() {
   const box = $('users');
   box.replaceChildren();
   const q = $('search').value.trim().toLowerCase();
-  const list = state.users.filter(u => matches(u, q));
-  if (!list.length) { box.append(make('div', 'empty', 'No matching users.')); return; }
+  const list = visibleUsers(q);
+  const pending = q && state.truncated && q.length >= 2 && state.remote?.q !== q;
+  if (!list.length) {
+    box.append(make('div', 'empty', pending ? 'Searching the whole org…' : 'No matching users.'));
+    return;
+  }
 
   if (!q) {
     const recents = state.recentIds.map(id => state.users.find(u => u.Id === id)).filter(Boolean);
@@ -305,11 +343,15 @@ function renderUsers() {
   }
   const label = make('div', 'group-label');
   label.append(make('span', null, q ? 'RESULTS' : 'ALL USERS'),
-    make('span', null, q ? `${list.length} of ${state.users.length}` : String(state.users.length)));
+    make('span', null, q
+      ? (state.truncated ? `${list.length} found` : `${list.length} of ${state.users.length}`)
+      : String(state.users.length)));
   box.append(label);
   list.forEach(u => box.append(userCard(u)));
-  if (!q && state.users.length >= 200) {
-    box.append(make('div', 'note', 'Showing the first 200 active users. Use search to narrow down.'));
+  if (!q && state.truncated) {
+    box.append(make('div', 'note', `Showing the first ${state.users.length} active users. Type 2 or more letters to search all active users in the org.`));
+  } else if (q && state.remote?.q === q && state.remote.truncated) {
+    box.append(make('div', 'note', 'More users match. Type more of the name to narrow it down.'));
   }
 }
 
@@ -521,11 +563,11 @@ window.addEventListener('focus', () => {
 
 $('refresh').addEventListener('click', scan);
 $('back').addEventListener('click', () => { showView(false); $('toast').hidden = true; });
-$('search').addEventListener('input', renderUsers);
+$('search').addEventListener('input', () => { renderUsers(); searchOrgUsers(); });
 $('search').addEventListener('keydown', event => {
   if (event.key !== 'Enter') return;
   const q = $('search').value.trim().toLowerCase();
-  const list = state.users.filter(u => matches(u, q));
+  const list = visibleUsers(q);
   // Enter launches only when the search is unambiguous.
   if (q && list.length === 1) {
     const btn = $('users').querySelector('.user-card .primary');
