@@ -1,4 +1,4 @@
-# SF Session Manager V4.0.1
+# SF Session Manager V4.0.2
 
 ## Install and update from a release
 
