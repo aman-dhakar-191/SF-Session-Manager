@@ -1,5 +1,18 @@
 # SF Session Manager V3.6.1
 
+## Install and update from a release
+
+To publish a release, open **Actions → Create release → Run workflow** on GitHub, select `main`, and choose `patch`, `minor`, or `major`. The workflow updates the extension and README versions, pushes a version commit and tag, and attaches the ZIP to the GitHub release.
+
+Download `SF-Session-Manager-Vx.y.z.zip` from the GitHub release and extract it to `C:\Tools\SF-Session-Manager`. Replace `Vx.y.z` in the command with the version you downloaded:
+
+```powershell
+Expand-Archive "$env:USERPROFILE\Downloads\SF-Session-Manager-Vx.y.z.zip" `
+  -DestinationPath "C:\Tools\SF-Session-Manager" -Force
+```
+
+Use the same command for both the initial install and updates. For a first install, load the `extension` folder as an unpacked extension in `edge://extensions`, then run `setup.ps1` to register the native host. For updates, reload the extension in `edge://extensions` and close any already-open isolated profile windows; do not rerun `setup.ps1` when keeping the same install folder.
+
 V3.6.1: (1) "Open the page I'm on" now follows your active tab live instead of the page captured at scan time. (2) Fixes the logout guard not arming since 3.5.1: the extension now recognises an isolated profile from its host-written sign-in page, and that page waits (up to ~6 s) for the extension to answer before signing in, so the guard is armed before you can reach Log Out. "Logout guard armed" appears in the Activity tab.
 
 # SF Session Manager V3.6.0
