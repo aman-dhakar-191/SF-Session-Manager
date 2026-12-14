@@ -146,3 +146,10 @@ footer{position:sticky;bottom:0;border-top:1px solid var(--line);background:var(
 #multi-toggle{margin-top:6px}
 .multi-check{width:16px;height:16px;margin:0 2px 0 0;flex:none;accent-color:var(--blue)}
 .primary.small{padding:5px 9px;font-size:11px}
+.personas{margin-bottom:8px}
+.persona-chip{display:inline-flex;align-items:center;border:1px solid var(--line);border-radius:20px;background:var(--blue-soft);overflow:hidden}
+.persona-open{border:0;background:transparent;color:var(--blue);font-size:11px;font-weight:650;padding:4px 4px 4px 10px;cursor:pointer}
+.persona-del{border:0;background:transparent;color:var(--muted);font-size:13px;padding:2px 8px 2px 4px;cursor:pointer}
+.user-name-row{display:flex;align-items:center;gap:4px;min-width:0}
+.star{border:0;background:transparent;color:var(--muted);font-size:13px;padding:0 2px;cursor:pointer;line-height:1}
+.star.on{color:#dd7a01;cursor:default}

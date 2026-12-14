@@ -326,6 +326,7 @@ async function loadUsers(org) {
   state.selected = org; state.users = []; state.truncated = false; state.remote = null; state.facets = null;
   state.compareA = null; state.compareOpen = false; renderComparePick();
   state.multi = null; renderMultiBar();
+  state.personaMatches = null; await loadPersonas();
   ['filter-profile', 'filter-role', 'filter-type'].forEach(id => { $(id).value = ''; });
   showView(true);
   $('selected-org').textContent = org.orgName || org.orgHost;
@@ -459,7 +460,16 @@ function userCard(user) {
   const avatar = make('div', 'avatar', initials(user.Name));
   avatar.style.background = `hsl(${hue(user.Username || user.Name)} 45% 42%)`;
   const info = make('div', 'user-info');
-  info.append(make('div', 'user-name', user.Name));
+  const nameRow = make('div', 'user-name-row');
+  nameRow.append(make('div', 'user-name', user.Name));
+  const saved = (state.personas || []).some(p => p.username === user.Username);
+  const star = make('button', `star${saved ? ' on' : ''}`, saved ? '★' : '☆');
+  star.type = 'button';
+  star.title = saved ? `${user.Name} is a saved persona` : `Save ${user.Name} as a persona you can open in any org`;
+  star.setAttribute('aria-label', star.title);
+  star.addEventListener('click', () => { if (!saved) savePersona(user); });
+  nameRow.append(star);
+  info.append(nameRow);
   const sub = make('div', 'user-sub', user.Username);
   sub.title = user.Username;
   info.append(sub);
@@ -497,6 +507,22 @@ function renderUsers() {
   const narrowed = !!q || filtersActive(f);
   const list = visibleUsers(q);
   const pending = needsRemote(q, f) && state.remote?.key !== searchKey(q, f);
+  if (state.personaMatches) {
+    const pm = state.personaMatches;
+    const head = make('div', 'group-label');
+    const clear = make('button', 'text-button', 'Show all users');
+    clear.type = 'button';
+    clear.addEventListener('click', () => { state.personaMatches = null; renderUsers(); });
+    head.append(make('span', null, `MATCHES FOR ${pm.label.toUpperCase()}`), clear);
+    box.append(head);
+    if (!pm.matches.length) box.append(make('div', 'empty', 'No active user here matches this persona.'));
+    pm.matches.forEach((m, i) => {
+      const card = userCard(m.user);
+      card.querySelector('.user-info')?.append(make('div', 'muted small-note', `${i === 0 ? 'Best match: ' : ''}${m.why}`));
+      box.append(card);
+    });
+    return;
+  }
   if (!list.length) {
     box.append(make('div', 'empty', pending ? 'Searching the whole org…' : 'No matching users.'));
     return;
@@ -520,6 +546,70 @@ function renderUsers() {
     box.append(make('div', 'note', `Showing the first ${state.users.length} active users. Type 2 or more letters, or pick a filter, to search all active users in the org.`));
   } else if (narrowed && state.remote?.key === searchKey(q, f) && state.remote.truncated) {
     box.append(make('div', 'note', 'More users match. Type more of the name or add a filter to narrow it down.'));
+  }
+}
+
+/* ---------- Personas (saved users that work across orgs) ---------- */
+const PERSONA_MAX = 20;
+async function loadPersonas() {
+  try { state.personas = (await chrome.storage.local.get('sfsm_personas')).sfsm_personas || []; } catch (_) { state.personas = []; }
+  renderPersonas();
+}
+async function storePersonas() {
+  await chrome.storage.local.set({ sfsm_personas: state.personas.slice(0, PERSONA_MAX) });
+  renderPersonas(); renderUsers();
+}
+
+async function savePersona(user) {
+  const suggested = user.Profile?.Name ? `${user.Profile.Name}${user.UserRole?.Name ? ` (${user.UserRole.Name})` : ''}` : user.Name;
+  const label = (window.prompt(`Name this persona. It will find the matching user in any org, by username first, then profile and role.`, suggested) || '').trim().slice(0, 60);
+  if (!label) return;
+  if ((state.personas || []).length >= PERSONA_MAX) { toast(`You can keep up to ${PERSONA_MAX} personas. Remove one first.`, true); return; }
+  state.personas = [...(state.personas || []), {
+    id: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
+    label, username: user.Username, name: user.Name,
+    profile: user.Profile?.Name || '', role: user.UserRole?.Name || ''
+  }];
+  await storePersonas();
+  toast(`Saved "${label}". It shows above the user list in every org.`);
+}
+
+function renderPersonas() {
+  const box = $('personas');
+  box.replaceChildren();
+  const list = state.personas || [];
+  box.hidden = !list.length;
+  if (!list.length) return;
+  box.append(make('div', 'group-label', 'PERSONAS'));
+  const row = make('div', 'user-chips');
+  for (const p of list) {
+    const chip = make('span', 'persona-chip');
+    const open = make('button', 'persona-open', p.label);
+    open.type = 'button';
+    open.title = `Find the user matching ${p.name} (${p.profile || 'any profile'}) in this org`;
+    open.addEventListener('click', () => findPersonaInOrg(p));
+    const del = make('button', 'persona-del', '×');
+    del.type = 'button';
+    del.title = `Remove ${p.label}`;
+    del.setAttribute('aria-label', del.title);
+    del.addEventListener('click', async () => { state.personas = state.personas.filter(x => x.id !== p.id); await storePersonas(); });
+    chip.append(open, del);
+    row.append(chip);
+  }
+  box.append(row);
+}
+
+async function findPersonaInOrg(persona) {
+  const org = state.selected;
+  status($('user-status'), `Looking for ${persona.label} in this org…`);
+  try {
+    const r = await chrome.runtime.sendMessage({ type: 'SFSM_FIND_PERSONA', apiOrigin: org.apiOrigin, persona });
+    if (!r?.ok) throw new Error(r?.error || 'Persona search failed.');
+    status($('user-status'), '');
+    state.personaMatches = { label: persona.label, matches: r.matches || [] };
+    renderUsers();
+  } catch (e) {
+    status($('user-status'), friendlyError(e.message), true);
   }
 }
 
@@ -945,7 +1035,7 @@ $('compare-back').addEventListener('click', () => { state.compareOpen = false; a
 $('multi-toggle').addEventListener('click', () => { state.multi = new Map(); renderMultiBar(); renderUsers(); });
 $('multi-cancel').addEventListener('click', () => { state.multi = null; renderMultiBar(); renderUsers(); });
 $('multi-open').addEventListener('click', openSideBySide);
-$('search').addEventListener('input', () => { renderUsers(); searchOrgUsers(); });
+$('search').addEventListener('input', () => { state.personaMatches = null; renderUsers(); searchOrgUsers(); });
 ['filter-profile', 'filter-role', 'filter-type', 'filter-hide-int'].forEach(id =>
   $(id).addEventListener('change', () => {
     if (id === 'filter-hide-int') chrome.storage.local.set({ sfsm_hide_integration: $(id).checked }).catch(() => {});
