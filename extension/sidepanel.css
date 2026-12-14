@@ -133,3 +133,11 @@ footer{position:sticky;bottom:0;border-top:1px solid var(--line);background:var(
 .user-filters select{flex:1 1 30%;min-width:0;font:inherit;font-size:11px;padding:5px 6px;border:1px solid var(--line);border-radius:7px;background:var(--surface);color:var(--ink)}
 .user-filters .hide-int{font-size:11px;color:var(--muted);display:flex;gap:5px;align-items:center}
 .small-note{font-size:10.5px;margin-top:3px}
+.user-buttons{display:flex;flex-direction:column;gap:4px;align-items:stretch}
+.compare-btn{font-size:10.5px;padding:3px 8px}
+.compare-pick{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:11.5px;background:var(--blue-soft);color:var(--blue);border-radius:8px;padding:7px 10px;margin-bottom:8px}
+.compare-part{margin-bottom:8px}
+.compare-part .user-chips{margin:4px 0 6px}
+.compare-table{width:100%;border-collapse:collapse;font-size:11px;margin-top:6px;table-layout:fixed}
+.compare-table th{text-align:left;color:var(--muted);font-weight:650;border-bottom:1px solid var(--line);padding:3px 4px}
+.compare-table td{border-bottom:1px solid var(--line);padding:3px 4px;overflow-wrap:anywhere;vertical-align:top}

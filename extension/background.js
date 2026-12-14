@@ -239,6 +239,108 @@ async function queryUsers(apiOrigin, search, filters, withFacets) {
   };
 }
 
+// ---- Access comparison (read only). Uses the admin session already used for
+// the user list and reads only permission metadata: PermissionSetAssignment,
+// PermissionSet (system permission checkboxes), ObjectPermissions and
+// FieldPermissions. Nothing is written to Salesforce or stored.
+const USER_ID = /^005[A-Za-z0-9]{12}(?:[A-Za-z0-9]{3})?$/;
+const SOQL_ID = /^[A-Za-z0-9]{15}(?:[A-Za-z0-9]{3})?$/;
+const OBJECT_PERMS = ['Read', 'Create', 'Edit', 'Delete', 'ViewAllRecords', 'ModifyAllRecords'];
+const ACCESS_ROW_CAP = 50000;
+
+async function queryAll(apiOrigin, sid, soql, max = ACCESS_ROW_CAP) {
+  let page = await query(apiOrigin, sid, soql);
+  const records = [...(page.records || [])];
+  while (!page.done && page.nextRecordsUrl && records.length < max) {
+    page = await apiRequest(apiOrigin, sid, page.nextRecordsUrl.replace(/^\/services\/data\/v[\d.]+\//, ''));
+    records.push(...(page.records || []));
+  }
+  return { records, capped: !page.done };
+}
+
+const idList = ids => ids.filter(id => SOQL_ID.test(id)).map(id => `'${id}'`).join(',');
+const permLabel = name => name.replace(/^Permissions/, '').replace(/([a-z0-9])([A-Z])/g, '$1 $2');
+
+// What each user can do, as the union of every permission set they have
+// (their profile's own permission set and permission set groups included).
+async function userAccess(apiOrigin, sid, userIds) {
+  const users = await query(apiOrigin, sid,
+    `SELECT Id, Name, Username, Profile.Name, UserRole.Name, UserType FROM User WHERE Id IN (${idList(userIds)})`);
+  const assignments = await queryAll(apiOrigin, sid,
+    `SELECT AssigneeId, PermissionSetId, PermissionSet.Label, PermissionSet.IsOwnedByProfile, PermissionSet.Type FROM PermissionSetAssignment WHERE AssigneeId IN (${idList(userIds)})`);
+  const byUser = new Map(userIds.map(id => [id, { setIds: new Set(), sets: [], objects: new Map(), fields: new Map(), system: new Set() }]));
+  const userKey = id => userIds.find(u => u.slice(0, 15) === String(id).slice(0, 15));
+  for (const a of assignments.records) {
+    const entry = byUser.get(userKey(a.AssigneeId));
+    if (!entry) continue;
+    entry.setIds.add(a.PermissionSetId);
+    if (!a.PermissionSet?.IsOwnedByProfile) entry.sets.push(a.PermissionSet?.Label || a.PermissionSetId);
+  }
+  const allSets = [...new Set([...byUser.values()].flatMap(e => [...e.setIds]))];
+  const owners = setId => [...byUser.values()].filter(e => e.setIds.has(setId));
+  let capped = assignments.capped;
+  if (allSets.length) {
+    const inSets = idList(allSets);
+    const [objects, fields, describe] = await Promise.all([
+      queryAll(apiOrigin, sid, `SELECT ParentId, SobjectType, ${OBJECT_PERMS.map(p => 'Permissions' + p).join(', ')} FROM ObjectPermissions WHERE ParentId IN (${inSets})`),
+      queryAll(apiOrigin, sid, `SELECT ParentId, Field, PermissionsRead, PermissionsEdit FROM FieldPermissions WHERE ParentId IN (${inSets})`),
+      apiRequest(apiOrigin, sid, 'sobjects/PermissionSet/describe')
+    ]);
+    capped = capped || objects.capped || fields.capped;
+    for (const row of objects.records) {
+      for (const e of owners(row.ParentId)) {
+        const have = e.objects.get(row.SobjectType) || new Set();
+        OBJECT_PERMS.forEach(p => { if (row['Permissions' + p]) have.add(p); });
+        e.objects.set(row.SobjectType, have);
+      }
+    }
+    for (const row of fields.records) {
+      const level = row.PermissionsEdit ? 2 : row.PermissionsRead ? 1 : 0;
+      for (const e of owners(row.ParentId)) e.fields.set(row.Field, Math.max(e.fields.get(row.Field) || 0, level));
+    }
+    // System permissions: the PermissionsXxx checkboxes on PermissionSet, read
+    // in chunks so the query URL stays short.
+    const names = (describe.fields || []).filter(f => f.type === 'boolean' && /^Permissions/.test(f.name)).map(f => f.name);
+    for (let i = 0; i < names.length; i += 80) {
+      const chunk = names.slice(i, i + 80);
+      const rows = await query(apiOrigin, sid, `SELECT Id, ${chunk.join(', ')} FROM PermissionSet WHERE Id IN (${inSets})`);
+      for (const row of rows.records || []) {
+        for (const e of owners(row.Id)) chunk.forEach(n => { if (row[n]) e.system.add(permLabel(n)); });
+      }
+    }
+  }
+  return { users: users.records || [], byUser, capped };
+}
+
+async function compareUsers(apiOrigin, aId, bId) {
+  if (!USER_ID.test(aId) || !USER_ID.test(bId) || aId === bId) throw new Error('Pick two different users to compare.');
+  const sid = await getSid(apiOrigin);
+  const { users, byUser, capped } = await userAccess(apiOrigin, sid, [aId, bId]);
+  const info = id => {
+    const u = users.find(x => x.Id.slice(0, 15) === id.slice(0, 15)) || {};
+    return { Id: id, Name: u.Name || id, Username: u.Username || '', profile: u.Profile?.Name || '', role: u.UserRole?.Name || '', type: u.UserType || '' };
+  };
+  const A = byUser.get(aId), B = byUser.get(bId);
+  const onlyIn = (x, y) => [...x].filter(v => !y.has(v)).sort((p, q) => p.localeCompare(q));
+  const objects = [...new Set([...A.objects.keys(), ...B.objects.keys()])].sort()
+    .map(name => {
+      const a = OBJECT_PERMS.filter(p => A.objects.get(name)?.has(p));
+      const b = OBJECT_PERMS.filter(p => B.objects.get(name)?.has(p));
+      return { name, a, b };
+    }).filter(o => o.a.join() !== o.b.join());
+  const LEVEL = ['None', 'Read', 'Edit'];
+  const fields = [...new Set([...A.fields.keys(), ...B.fields.keys()])].sort()
+    .map(name => ({ name, a: LEVEL[A.fields.get(name) || 0], b: LEVEL[B.fields.get(name) || 0] }))
+    .filter(f => f.a !== f.b);
+  return {
+    ok: true,
+    a: info(aId), b: info(bId), capped,
+    permissionSets: { onlyA: onlyIn(new Set(A.sets), new Set(B.sets)), onlyB: onlyIn(new Set(B.sets), new Set(A.sets)) },
+    system: { onlyA: onlyIn(A.system, B.system), onlyB: onlyIn(B.system, A.system) },
+    objects, fields
+  };
+}
+
 // Login As: count Login actions in every frame of the sender's tab; click only
 // when exactly one exists across all frames.
 async function runLoginAs(tabId) {
@@ -370,6 +472,13 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     discoverTabs()
       .then(sendResponse)
       .catch(error => sendResponse({ error: error.message || String(error) }));
+    return true;
+  }
+
+  if (message.type === 'SFSM_COMPARE_USERS') {
+    compareUsers(String(message.apiOrigin || ''), String(message.a || ''), String(message.b || ''))
+      .then(sendResponse)
+      .catch(error => sendResponse({ ok: false, error: error.message || String(error) }));
     return true;
   }
 

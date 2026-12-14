@@ -51,8 +51,16 @@
         <label class="hide-int"><input type="checkbox" id="filter-hide-int" checked> Hide integration users</label>
       </div>
     </div>
+    <div id="compare-pick" class="compare-pick" hidden></div>
     <div id="user-status" class="status" role="status"></div>
     <div id="users" class="stack"></div>
+  </section>
+
+  <section id="compare-section" hidden>
+    <button id="compare-back" class="text-button" type="button">← Users</button>
+    <div class="selected-head"><h2 id="compare-title">Compare access</h2><div class="muted small-note">Read only. Shows where the two users' access differs, from their profiles, permission sets and permission set groups.</div></div>
+    <div id="compare-status" class="status" role="status"></div>
+    <div id="compare-body" class="stack"></div>
   </section>
 
   <section id="activity-view" hidden>
