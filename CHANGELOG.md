@@ -4,6 +4,7 @@ Newest first. Versions before 3.4.2 have no notes.
 
 ## Unreleased
 
+- Compare two users: click Compare on one user and then on another to see where their access differs: permission sets, system permissions, object access and field access, with Copy as CSV. It only reads permission settings.
 - When Salesforce refuses Login As (for example "Insufficient Privileges" or a frozen user), the new window says why in plain words and offers Try again. If Salesforce keeps reloading instead of finishing Login As, the window retries once by itself before explaining. Errors about the local helper in the side panel now say what to do.
 - The README and the side panel now say why this beats Salesforce's own Login As: your admin tab stays signed in as you, even in orgs with "Force relogin after Login-As-User" on. The README also covers the window frame, the user filters and reconnecting a signed-out window.
 - The user list has filters for profile, role and internal or external users, and hides integration and automated users by default. In orgs with more than 200 active users, the filters search the whole org.

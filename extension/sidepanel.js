@@ -301,7 +301,8 @@ async function saveRecent(org, userId) {
 
 function applyView() {
   $('orgs-view').hidden = !(state.tab === 'orgs' && !state.usersOpen);
-  $('users-section').hidden = !(state.tab === 'orgs' && state.usersOpen);
+  $('users-section').hidden = !(state.tab === 'orgs' && state.usersOpen && !state.compareOpen);
+  $('compare-section').hidden = !(state.tab === 'orgs' && state.usersOpen && state.compareOpen);
   $('activity-view').hidden = state.tab !== 'activity';
   $('releases-view').hidden = state.tab !== 'releases';
   for (const name of ['orgs', 'activity', 'releases']) {
@@ -320,6 +321,7 @@ function setTab(name) {
 
 async function loadUsers(org) {
   state.selected = org; state.users = []; state.truncated = false; state.remote = null; state.facets = null;
+  state.compareA = null; state.compareOpen = false; renderComparePick();
   ['filter-profile', 'filter-role', 'filter-type'].forEach(id => { $(id).value = ''; });
   showView(true);
   $('selected-org').textContent = org.orgName || org.orgHost;
@@ -454,7 +456,13 @@ function userCard(user) {
   btn.type = 'button';
   btn.disabled = state.launching != null;
   btn.addEventListener('click', () => launchProfile(state.selected, user, btn));
-  card.append(avatar, info, btn);
+  const cmp = make('button', 'secondary small compare-btn', state.compareA?.Id === user.Id ? 'Picked' : 'Compare');
+  cmp.type = 'button';
+  cmp.title = state.compareA ? `Compare ${state.compareA.Name} with ${user.Name}` : `Compare ${user.Name}'s access with another user`;
+  cmp.addEventListener('click', () => pickForCompare(user));
+  const buttons = make('div', 'user-buttons');
+  buttons.append(btn, cmp);
+  card.append(avatar, info, buttons);
   return card;
 }
 
@@ -490,6 +498,115 @@ function renderUsers() {
   } else if (narrowed && state.remote?.key === searchKey(q, f) && state.remote.truncated) {
     box.append(make('div', 'note', 'More users match. Type more of the name or add a filter to narrow it down.'));
   }
+}
+
+/* ---------- Compare two users ---------- */
+function renderComparePick() {
+  const box = $('compare-pick');
+  box.replaceChildren();
+  box.hidden = !state.compareA;
+  if (!state.compareA) return;
+  box.append(make('span', null, `Comparing ${state.compareA.Name}. Pick a second user.`));
+  const cancel = make('button', 'text-button', 'Cancel');
+  cancel.type = 'button';
+  cancel.addEventListener('click', () => { state.compareA = null; renderComparePick(); renderUsers(); });
+  box.append(cancel);
+}
+
+function pickForCompare(user) {
+  if (!state.compareA || state.compareA.Id === user.Id) {
+    state.compareA = state.compareA?.Id === user.Id ? null : user;
+    renderComparePick(); renderUsers();
+    return;
+  }
+  const a = state.compareA;
+  state.compareA = null; renderComparePick();
+  openCompare(a, user);
+}
+
+const PERM_SHORT = { Read: 'Read', Create: 'Create', Edit: 'Edit', Delete: 'Delete', ViewAllRecords: 'View all', ModifyAllRecords: 'Modify all' };
+const permText = list => list.length ? list.map(p => PERM_SHORT[p] || p).join(', ') : 'No access';
+const firstName = name => String(name || '').split(' ')[0] || name;
+
+async function openCompare(a, b) {
+  state.compareOpen = true; applyView();
+  $('compare-title').textContent = `${a.Name} vs ${b.Name}`;
+  $('compare-body').replaceChildren();
+  status($('compare-status'), 'Reading both users\' permissions…');
+  try {
+    const r = await chrome.runtime.sendMessage({ type: 'SFSM_COMPARE_USERS', apiOrigin: state.selected.apiOrigin, a: a.Id, b: b.Id });
+    if (!r?.ok) throw new Error(r?.error || 'Comparison failed.');
+    status($('compare-status'), '');
+    renderCompare(r);
+    logEvent({ type: 'info', level: 'info', message: `Compared ${a.Name} with ${b.Name}`, org: state.selected.orgName || shortHost(state.selected.orgHost) });
+  } catch (e) {
+    status($('compare-status'), friendlyError(e.message), true);
+  }
+}
+
+function compareCsv(r) {
+  const q = v => `"${String(v).replace(/"/g, '""')}"`;
+  const rows = [['Kind', 'Item', r.a.Name, r.b.Name]];
+  rows.push(['Profile', '', r.a.profile, r.b.profile], ['Role', '', r.a.role, r.b.role]);
+  r.permissionSets.onlyA.forEach(n => rows.push(['Permission set', n, 'Yes', '']));
+  r.permissionSets.onlyB.forEach(n => rows.push(['Permission set', n, '', 'Yes']));
+  r.system.onlyA.forEach(n => rows.push(['System permission', n, 'Yes', '']));
+  r.system.onlyB.forEach(n => rows.push(['System permission', n, '', 'Yes']));
+  r.objects.forEach(o => rows.push(['Object', o.name, permText(o.a), permText(o.b)]));
+  r.fields.forEach(f => rows.push(['Field', f.name, f.a, f.b]));
+  return rows.map(row => row.map(q).join(',')).join('\r\n');
+}
+
+function renderCompare(r) {
+  const body = $('compare-body');
+  const A = firstName(r.a.Name), B = firstName(r.b.Name);
+  const section = (title, count) => {
+    const s = make('article', 'org-card compare-part');
+    s.append(make('div', 'org-name', count == null ? title : `${title} (${count})`));
+    body.append(s);
+    return s;
+  };
+  const table = (parent, rows, cols) => {
+    const t = make('table', 'compare-table');
+    const head = make('tr');
+    cols.forEach(c => head.append(make('th', null, c)));
+    t.append(head);
+    rows.forEach(row => { const tr = make('tr'); row.forEach(v => tr.append(make('td', null, v))); t.append(tr); });
+    parent.append(t);
+  };
+  const who = section('Users');
+  table(who, [['Profile', r.a.profile, r.b.profile], ['Role', r.a.role || 'No role', r.b.role || 'No role'], ['Type', r.a.type, r.b.type]], ['', A, B]);
+
+  const diffList = (title, onlyA, onlyB) => {
+    const s = section(title, onlyA.length + onlyB.length);
+    if (!onlyA.length && !onlyB.length) { s.append(make('div', 'muted', 'No differences.')); return; }
+    if (onlyA.length) { s.append(make('div', 'group-label', `ONLY ${A.toUpperCase()}`)); const c = make('div', 'user-chips'); onlyA.forEach(n => c.append(make('span', 'chip', n))); s.append(c); }
+    if (onlyB.length) { s.append(make('div', 'group-label', `ONLY ${B.toUpperCase()}`)); const c = make('div', 'user-chips'); onlyB.forEach(n => c.append(make('span', 'chip', n))); s.append(c); }
+  };
+  diffList('Permission sets', r.permissionSets.onlyA, r.permissionSets.onlyB);
+  diffList('System permissions', r.system.onlyA, r.system.onlyB);
+
+  const objs = section('Object access', r.objects.length);
+  if (r.objects.length) table(objs, r.objects.map(o => [o.name, permText(o.a), permText(o.b)]), ['Object', A, B]);
+  else objs.append(make('div', 'muted', 'No differences.'));
+
+  const SHOW = 150;
+  const flds = section('Field access', r.fields.length);
+  if (r.fields.length) {
+    table(flds, r.fields.slice(0, SHOW).map(f => [f.name, f.a, f.b]), ['Field', A, B]);
+    if (r.fields.length > SHOW) flds.append(make('div', 'note', `Showing ${SHOW} of ${r.fields.length}. Copy as CSV to see them all.`));
+  } else flds.append(make('div', 'muted', 'No differences.'));
+
+  if (r.capped) body.append(make('div', 'note', 'These users have a very large number of permissions, so some may be missing from this comparison.'));
+  const actions = make('div', 'actions');
+  const copy = make('button', 'secondary', 'Copy as CSV');
+  copy.type = 'button';
+  copy.addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText(compareCsv(r)); toast('Comparison copied. Paste it into Excel.'); }
+    catch (_) { toast('Could not copy to the clipboard.', true); }
+  });
+  actions.append(copy);
+  body.append(actions);
 }
 
 async function launchProfile(org, user, btn) {
@@ -702,6 +819,7 @@ window.addEventListener('focus', () => {
 
 $('refresh').addEventListener('click', scan);
 $('back').addEventListener('click', () => { showView(false); $('toast').hidden = true; });
+$('compare-back').addEventListener('click', () => { state.compareOpen = false; applyView(); });
 $('search').addEventListener('input', () => { renderUsers(); searchOrgUsers(); });
 ['filter-profile', 'filter-role', 'filter-type', 'filter-hide-int'].forEach(id =>
   $(id).addEventListener('change', () => {
