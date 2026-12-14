@@ -61,6 +61,43 @@
   // Panel (top frame only).
   if (window !== window.top) return;
 
+  // Window banner (isolated Login As windows only): a coloured frame and a
+  // label with the org, the user and the environment, so a production window
+  // is never mistaken for a sandbox. The window title gets the same prefix.
+  const BANNER_COLORS = { production: '#c23934', sandbox: '#dd7a01', developer: '#0176d3', scratch: '#7f56d9' };
+  const BANNER_NAMES = { production: 'PRODUCTION', sandbox: 'Sandbox', developer: 'Developer', scratch: 'Scratch org' };
+  async function addBanner() {
+    let data;
+    try { data = await chrome.storage.local.get(['sfsmIsolated', 'sfsmWindow']); } catch (_) { return; }
+    const info = data.sfsmWindow;
+    if (!data.sfsmIsolated || !info || document.getElementById('sfsm-window-banner')) return;
+    const color = BANNER_COLORS[info.env] || '#5c6b7a';
+    const frame = document.createElement('div');
+    frame.id = 'sfsm-window-frame';
+    frame.style.cssText = `position:fixed;inset:0;pointer-events:none;z-index:2147483646;box-shadow:inset 0 0 0 ${info.env === 'production' ? 4 : 3}px ${color};`;
+    const pill = document.createElement('button');
+    pill.type = 'button';
+    pill.id = 'sfsm-window-banner';
+    pill.title = 'SF Session Manager: click to shrink or expand';
+    const full = [BANNER_NAMES[info.env], info.org, info.user ? `as ${info.user}` : ''].filter(Boolean).join(' · ');
+    pill.textContent = full;
+    pill.style.cssText = `position:fixed;left:12px;bottom:12px;z-index:2147483647;max-width:60vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;background:${color};color:#fff;border:0;border-radius:999px;padding:5px 12px;font:600 12px/1.3 Segoe UI,Arial,sans-serif;box-shadow:0 2px 10px #0004;cursor:pointer;opacity:.95;`;
+    let small = false;
+    pill.addEventListener('click', () => {
+      small = !small;
+      pill.textContent = small ? (info.env === 'production' ? 'PROD' : '•') : full;
+    });
+    (document.body || document.documentElement).append(frame, pill);
+
+    const prefix = `${info.env === 'production' ? 'PROD · ' : ''}${info.user || info.org} — `;
+    const applyTitle = () => { if (!document.title.startsWith(prefix)) document.title = prefix + document.title; };
+    applyTitle();
+    new MutationObserver(applyTitle).observe(document.head || document.documentElement, { subtree: true, childList: true, characterData: true });
+  }
+  const startBanner = () => { addBanner(); };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', startBanner, { once: true });
+  else startBanner();
+
   const params = new URLSearchParams(location.search);
   let address = params.get('address') || '';
   try { address = decodeURIComponent(address); } catch (_) {}

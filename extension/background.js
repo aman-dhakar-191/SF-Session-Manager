@@ -84,7 +84,7 @@ async function query(apiOrigin, sid, soql) {
 async function inspectOrg(tab, apiOrigin) {
   try {
     const sid = await getSid(apiOrigin);
-    const orgResult = await query(apiOrigin, sid, 'SELECT Id, Name FROM Organization LIMIT 1');
+    const orgResult = await query(apiOrigin, sid, 'SELECT Id, Name, IsSandbox, OrganizationType FROM Organization LIMIT 1');
     const org = orgResult.records?.[0];
     if (!org?.Id) throw new Error('Organization query returned no organization record.');
 
@@ -109,6 +109,8 @@ async function inspectOrg(tab, apiOrigin) {
       sessionType: 'cookie-api',
       orgId: org.Id,
       orgName: org.Name || host,
+      isSandbox: org.IsSandbox === true,
+      orgType: org.OrganizationType || null,
       userId: identity?.id || identity?.Id || null,
       userName: identity?.name || identity?.Name || null,
       username: identity?.username || identity?.Username || null,
@@ -235,11 +237,25 @@ applyLogoutGuard();
 
 // An isolated profile is recognised by the host-written sign-in page it was
 // started on (file:///.../launch-<hex>.html). Once seen, the profile stays
-// flagged, which arms the logout guard above.
+// flagged, which arms the logout guard above. The page's #fragment carries the
+// org, user and environment shown in the window banner (login-as-helper.js).
 const SIGNIN_PAGE = /^file:\/\/\/.*\/launch-[a-f0-9]{32}\.html(?:[?#].*)?$/i;
+const WINDOW_ENVS = new Set(['production', 'sandbox', 'developer', 'scratch']);
+function windowInfoFrom(url) {
+  try {
+    const h = new URLSearchParams(new URL(url).hash.slice(1));
+    const pick = (key, max) => String(h.get(key) || '').slice(0, max);
+    const env = pick('env', 20);
+    const info = { org: pick('org', 90), user: pick('user', 90), username: pick('username', 254), env: WINDOW_ENVS.has(env) ? env : '' };
+    return info.org || info.user ? info : null;
+  } catch (_) { return null; }
+}
 async function armLogoutGuardIfSignInTab(tab) {
   try {
-    if (!SIGNIN_PAGE.test(tab.url || tab.pendingUrl || '')) return;
+    const url = tab.url || tab.pendingUrl || '';
+    if (!SIGNIN_PAGE.test(url)) return;
+    const info = windowInfoFrom(url);
+    if (info) await chrome.storage.local.set({ sfsmWindow: info });
     const { sfsmIsolated } = await chrome.storage.local.get('sfsmIsolated');
     if (sfsmIsolated) return;
     await chrome.storage.local.set({ sfsmIsolated: true });
