@@ -140,7 +140,88 @@
     (document.body || document.documentElement).append(card);
   }
 
-  const startBanner = () => { addBanner(); addSignedOutCard(); };
+  // Failed Login As (isolated windows only, just after a launch). Salesforce
+  // can refuse Login As with an error page, or bounce between pages without
+  // settling. Spot both in the first page loads after a launch, retry a loop
+  // once by itself, and otherwise explain what happened.
+  const LOGIN_AS_ERRORS = [
+    [/insufficient privileges/i, "Salesforce showed Insufficient Privileges. Either Login As was refused (you need the Manage Users permission, and Login Access Policies must let administrators log in as any user), or this user can't open the page you started from. Try again opens their home page instead."],
+    [/(not|hasn't|has not) granted (you )?(login )?access/i, "This user hasn't granted login access, and your org doesn't let administrators log in as any user. Ask them to grant access, or turn on \"Administrators Can Log in as Any User\" in Login Access Policies."],
+    [/(user|account) (is|has been) frozen/i, 'This user is frozen, so Salesforce won\'t let anyone log in as them. Unfreeze the user in Setup first.'],
+    [/(can't|cannot|can not|unable to) log ?in as/i, "Salesforce wouldn't let you log in as this user. Check that your admin user can log in as them from Setup."]
+  ];
+  const WATCH_MS = 45000;
+  const LOOP_LOADS = 8;
+
+  function showLoginAsCard(message, info) {
+    if (document.getElementById('sfsm-login-as-failed')) return;
+    const card = document.createElement('div');
+    card.id = 'sfsm-login-as-failed';
+    card.setAttribute('role', 'alert');
+    card.style.cssText = 'position:fixed;z-index:2147483647;right:22px;top:22px;width:340px;background:#3b0d0c;color:#fff;padding:16px;border-radius:12px;box-shadow:0 8px 30px #0006;font:13px/1.45 Segoe UI,Arial,sans-serif;';
+    const title = document.createElement('div');
+    title.textContent = `SF Session Manager · Login As ${info.user || 'this user'} didn't work`;
+    title.style.cssText = 'font-weight:700;margin-bottom:6px;';
+    const text = document.createElement('div');
+    text.textContent = message;
+    text.style.cssText = 'margin-bottom:10px;';
+    const buttons = [];
+    if (info.host && info.su) {
+      const retry = document.createElement('button');
+      retry.type = 'button';
+      retry.textContent = 'Try again';
+      retry.style.cssText = 'background:#fff;color:#3b0d0c;border:0;border-radius:7px;padding:9px 11px;font-weight:700;cursor:pointer;margin-right:6px;';
+      retry.addEventListener('click', async () => {
+        try { await chrome.storage.local.set({ sfsmSu: { launch: 'retry', at: Date.now(), loads: 0, retried: true } }); } catch (_) {}
+        // Retry to the user's home page, in case the starting page was the problem.
+        const url = new URL(info.host + info.su);
+        url.searchParams.set('targetURL', '/lightning/page/home');
+        location.href = url.href;
+      });
+      buttons.push(retry);
+    }
+    const close = document.createElement('button');
+    close.type = 'button';
+    close.textContent = 'Close window';
+    close.style.cssText = 'background:transparent;color:#fff;border:1px solid #fff6;border-radius:7px;padding:8px 11px;cursor:pointer;';
+    close.addEventListener('click', () => window.close());
+    buttons.push(close);
+    card.append(title, text, ...buttons);
+    (document.body || document.documentElement).append(card);
+    try {
+      chrome.runtime.sendMessage({ type: 'SFSM_LOG', entry: { type: 'error', level: 'error', message: `Login As ${info.user || ''} failed: ${message}`.slice(0, 300), org: info.org, user: info.user } });
+    } catch (_) {}
+  }
+
+  async function watchLoginAs() {
+    let data;
+    try { data = await chrome.storage.local.get(['sfsmIsolated', 'sfsmWindow', 'sfsmSu']); } catch (_) { return; }
+    const { sfsmIsolated, sfsmWindow: info, sfsmSu: watch } = data;
+    if (!sfsmIsolated || !info || !watch || Date.now() - watch.at > WATCH_MS) return;
+    if (looksLikeLoginPage()) return; // the signed-out card handles this
+    watch.loads = (watch.loads || 0) + 1;
+    try { await chrome.storage.local.set({ sfsmSu: watch }); } catch (_) {}
+    // Error pages: only right after the launch, so a normal "Insufficient
+    // Privileges" page met later while working as the user is left alone.
+    if (watch.loads <= 3) {
+      const text = (document.body?.innerText || document.body?.textContent || '').slice(0, 5000);
+      const hit = LOGIN_AS_ERRORS.find(([re]) => re.test(text));
+      if (hit) { showLoginAsCard(hit[1], info); return; }
+    }
+    if (watch.loads >= LOOP_LOADS) {
+      if (!watch.retried && info.host && info.su) {
+        try { await chrome.storage.local.set({ sfsmSu: { launch: 'retry', at: Date.now(), loads: 0, retried: true } }); } catch (_) {}
+        window.stop();
+        location.href = info.host + info.su;
+        return;
+      }
+      window.stop();
+      try { await chrome.storage.local.set({ sfsmSu: { ...watch, at: 0 } }); } catch (_) {}
+      showLoginAsCard('Salesforce kept reloading instead of finishing Login As, and a retry didn\'t help. This can happen when your admin session is about to expire. Sign in to the org again in your admin tab, then click Login As there.', info);
+    }
+  }
+
+  const startBanner = () => { addBanner(); addSignedOutCard(); watchLoginAs(); };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', startBanner, { once: true });
   else startBanner();
 
