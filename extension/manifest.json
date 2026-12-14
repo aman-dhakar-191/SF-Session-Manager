@@ -35,16 +35,6 @@
   "content_scripts": [
     {
       "matches": [
-        "https://*.my.salesforce.com/sfsm-launch*"
-      ],
-      "js": [
-        "launch-redirect.js"
-      ],
-      "run_at": "document_start",
-      "all_frames": false
-    },
-    {
-      "matches": [
         "https://*.salesforce.com/*",
         "https://salesforce.com/*",
         "https://*.force.com/*",
@@ -64,9 +54,7 @@
     {
       "resources": [
         "logout-blocked.html",
-        "logout-blocked.js",
-        "launch.html",
-        "launch.js"
+        "logout-blocked.js"
       ],
       "matches": [
         "https://*.salesforce.com/*",

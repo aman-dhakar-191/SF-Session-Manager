@@ -160,13 +160,29 @@ async function discoverTabs() {
   return results;
 }
 
-async function queryUsers(apiOrigin) {
+const USER_LIMIT = 200;
+
+// Escapes a value for a SOQL LIKE pattern inside single quotes.
+function soqlLike(value) {
+  return String(value).replace(/[\\'%_]/g, ch => `\\${ch}`);
+}
+
+// Without a search term: the first 200 active users by name. With one: up to
+// 200 active users whose name, username or profile contains it, so users past
+// the first 200 can still be found in large orgs.
+async function queryUsers(apiOrigin, search) {
   const sid = await getSid(apiOrigin);
-  const soql = 'SELECT Id, Name, Username, Profile.Name, IsActive, UserType FROM User WHERE IsActive = true ORDER BY Name LIMIT 200';
+  const term = String(search || '').trim().slice(0, 80);
+  const filter = term
+    ? ` AND (Name LIKE '%${soqlLike(term)}%' OR Username LIKE '%${soqlLike(term)}%' OR Profile.Name LIKE '%${soqlLike(term)}%')`
+    : '';
+  const soql = `SELECT Id, Name, Username, Profile.Name, IsActive, UserType FROM User WHERE IsActive = true${filter} ORDER BY Name LIMIT ${USER_LIMIT}`;
   const result = await query(apiOrigin, sid, soql);
+  const records = result.records || [];
   return {
     ok: true,
-    users: (result.records || []).map(user => ({
+    truncated: records.length >= USER_LIMIT,
+    users: records.map(user => ({
       Id: user.Id,
       Name: user.Name,
       Username: user.Username,
@@ -196,7 +212,7 @@ async function runLoginAs(tabId) {
 
 // Isolated profiles share the admin's server-side session (handed over via
 // frontdoor), so a normal Salesforce logout there would also log the admin out
-// in the main profile. In profiles flagged by launch.js, redirect logout to a
+// in the main profile. In profiles flagged as isolated (see below), redirect logout to a
 // page that offers to close the window instead.
 async function applyLogoutGuard() {
   try {
@@ -243,36 +259,16 @@ chrome.storage.onChanged.addListener((changes, area) => {
   if (area === 'local' && changes.sfsmIsolated) applyLogoutGuard();
 });
 
-// Isolated profile start: the native host opens https://<org>/sfsm-launch#token=...
-// and this hands that tab to launch.html as soon as the extension is running.
-function redirectLaunchTab(tab) {
-  try {
-    const u = new URL(tab.url || '');
-    if (u.protocol !== 'https:' || u.pathname !== '/sfsm-launch' || !/\.my\.salesforce\.com$/i.test(u.hostname)) return;
-    const h = new URLSearchParams(u.hash.slice(1));
-    const query = new URLSearchParams({ token: h.get('token') || '', label: h.get('label') || '', target: h.get('target') || '' });
-    chrome.tabs.update(tab.id, { url: `${chrome.runtime.getURL('launch.html')}?${query}` })
-      .catch(error => console.error('SFSM launch redirect failed:', error.message));
-  } catch (error) { console.error('SFSM launch redirect error:', error.message); }
-}
-async function scanLaunchTabs() {
-  try {
-    for (const tab of await chrome.tabs.query({ url: 'https://*.my.salesforce.com/sfsm-launch*' })) redirectLaunchTab(tab);
-  } catch (error) { console.error('SFSM scanLaunchTabs error:', error.message); }
-}
 chrome.tabs.onUpdated.addListener((_id, info, tab) => {
-  if (info.url || info.status) { redirectLaunchTab(tab); armLogoutGuardIfSignInTab(tab); }
+  if (info.url || info.status) armLogoutGuardIfSignInTab(tab);
 });
 console.log('SFSM background started', chrome.runtime.getManifest().version);
-scanLaunchTabs();
 
 chrome.runtime.onInstalled.addListener(() => {
-  scanLaunchTabs();
   scanSignInTabs();
   chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {});
 });
 chrome.runtime.onStartup.addListener(() => {
-  scanLaunchTabs();
   scanSignInTabs();
   chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {});
 });
@@ -302,7 +298,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 
   if (message.type === 'SFSM_QUERY_USERS') {
-    queryUsers(String(message.apiOrigin || ''))
+    queryUsers(String(message.apiOrigin || ''), message.search)
       .then(sendResponse)
       .catch(error => sendResponse({ ok: false, error: error.message || String(error) }));
     return true;

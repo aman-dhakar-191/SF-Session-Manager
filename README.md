@@ -1,82 +1,105 @@
 # SF Session Manager V4.0.2
 
-## Install and update from a release
+SF Session Manager is a Microsoft Edge extension for Salesforce **Login As**. Each user you log in as gets their own separate browser profile, so their cookies never mix with your admin tab and you can keep several users open side by side. It works like Salesforce Inspector Reloaded's Login As, but in a persistent window instead of incognito.
 
-To publish a release, open **Actions → Create release → Run workflow** on GitHub, select `main`, and choose `patch`, `minor`, or `major`. The workflow updates the extension and README versions, pushes a version commit and tag, and attaches the ZIP to the GitHub release.
+It runs on Windows. Google Chrome also works, but Edge is the browser it is tested on.
 
-Download `SF-Session-Manager-Vx.y.z.zip` from the GitHub release and extract it to `C:\Tools\SF-Session-Manager`. Replace `Vx.y.z` in the command with the version you downloaded:
+## Before you start
+
+You need:
+
+- **Windows 10 or 11** with **Microsoft Edge**.
+- **Node.js (LTS)** from [nodejs.org](https://nodejs.org). Accept the defaults while installing. To check it, open PowerShell and run `node --version`; it should print a version number.
+- A Salesforce user that is allowed to log in as other users. In Setup, **Login Access Policies** must have **Administrators Can Log in as Any User** turned on, and your profile needs the **Manage Users** permission.
+
+## First-time install
+
+Plan for about ten minutes. Each step only needs doing once.
+
+### 1. Download and unzip
+
+1. Open the [latest release](https://github.com/aman-dhakar-191/SF-Session-Manager/releases/latest) and download `SF-Session-Manager-Vx.y.z.zip` under **Assets**.
+2. Open PowerShell (press Start, type `PowerShell`, press Enter) and run this, replacing `Vx.y.z` with the version you downloaded:
 
 ```powershell
 Expand-Archive "$env:USERPROFILE\Downloads\SF-Session-Manager-Vx.y.z.zip" `
   -DestinationPath "C:\Tools\SF-Session-Manager" -Force
 ```
 
-Use the same command for both the initial install and updates. For a first install, load the `extension` folder as an unpacked extension in `edge://extensions`, then run `setup.ps1` to register the native host. For updates, reload the extension in `edge://extensions` and close any already-open isolated profile windows; do not rerun `setup.ps1` when keeping the same install folder.
+You should now have `C:\Tools\SF-Session-Manager\extension`, `native-host` and `setup.ps1`. Keep the folder where it is: the next steps point Edge at it.
 
-The **Release notes** tab checks GitHub for the latest release and shows its notes. If a newer version is available, **Get vX.Y.Z on GitHub** opens its release page so you can download the ZIP and use the extraction command above. Approve the `api.github.com` permission when Edge prompts; the extension cannot install or reload its own source.
+### 2. Load the extension in Edge
 
-V3.6.1: (1) "Open the page I'm on" now follows your active tab live instead of the page captured at scan time. (2) Fixes the logout guard not arming since 3.5.1: the extension now recognises an isolated profile from its host-written sign-in page, and that page waits (up to ~6 s) for the extension to answer before signing in, so the guard is armed before you can reach Log Out. "Logout guard armed" appears in the Activity tab.
+1. In Edge, go to `edge://extensions`.
+2. Turn on **Developer mode** (bottom left).
+3. Click **Load unpacked** and pick `C:\Tools\SF-Session-Manager\extension`.
+4. SF Session Manager now shows in the list. Copy its **ID**, the 32-letter code under its name. You need it in the next step.
 
-# SF Session Manager V3.6.0
+### 3. Connect the extension to Windows
 
-V3.6.0 adds an **Activity** tab: every Login As (org, user, new/existing profile, page opened), org scans and session problems, user loads, and blocked logouts, with Logins/Problems filters, search, CSV export and Clear. The native host keeps the log in `activity.jsonl` next to `host.log`, so isolated windows and the main profile share one log. Session IDs are never recorded (anything that looks like one is redacted). It keeps roughly the last 1,500 entries.
+The extension opens new browser windows through a small helper on your computer. `setup.ps1` registers that helper. In PowerShell, run:
 
-# SF Session Manager V3.5.1
+```powershell
+cd C:\Tools\SF-Session-Manager
+Unblock-File .\setup.ps1
+powershell -ExecutionPolicy Bypass -File .\setup.ps1
+```
 
-V3.5.1: the sign-in step no longer depends on the extension running inside the new profile. The native host writes a small one-time local page that POSTs the admin session to frontdoor and continues to Salesforce's Login As, opens it directly, and deletes it about 20 seconds later (stale ones are also swept on the next launch). Fixes the window that stopped on Salesforce's "URL No Longer Exists" page. The extension is still loaded in that profile for the logout guard.
+Paste the extension ID when it asks. If both Edge and Chrome are installed it also asks which one to use; pick Edge. It ends with **Setup complete**.
 
-# SF Session Manager V3.5.0
+### 4. Restart Edge
 
-V3.5.0: Login As can open the same page your admin tab is on (record, list, Setup page) as the selected user. The "Open the page I'm on" checkbox in the user list controls it. The target user still needs access to that page; otherwise Salesforce shows its normal access message.
+Close every Edge window, including any in the system tray, and open Edge again. The helper is only picked up after a full restart.
 
-# SF Session Manager V3.4.9
+### 5. Log in as someone
 
-V3.4.9: isolated profiles are keyed by a fingerprint of the extension's permissions (not its version). If an update changes permissions, Edge disables the extension inside already-existing isolated profiles (nobody can approve the prompt there), so a changed fingerprint opens a fresh profile instead. Profiles created by older versions are abandoned and can be deleted from your profiles folder. In a new profile, click "Not now" on Edge's "Turn off extensions in developer mode" prompt: choosing "Turn off extensions" disables this extension in that profile.
+1. Open your Salesforce org and sign in as your admin user as usual.
+2. Click the SF Session Manager icon in the toolbar (pin it from the puzzle-piece menu if you don't see it). The side panel opens and lists the orgs open in your tabs.
+3. Pick your org, find a user, and click **Login As**.
+4. A new window opens already signed in as that user. The first time, Edge may ask whether to **Turn off extensions in developer mode**: click **Not now**, or the extension stops working in that window.
 
-# SF Session Manager V3.4.8
+Tick **Open the page I'm on** to open the same record or page you're on as that user.
 
-V3.4.8: adds a content-script path (`launch-redirect.js`) as a second way to forward the `/sfsm-launch` start page to the launch page, plus console logging in the background service worker for diagnosing a stuck launch.
+## Everyday use
 
-# SF Session Manager V3.4.7
+- **Close the window** when you're done with a user. Don't use Salesforce's **Log Out** there: the new window shares your admin session, so logging out would sign your admin tab out too. The extension blocks that button and offers to close the window instead.
+- Each user keeps their own window profile, so opening the same user again is quick.
+- The **Activity** tab lists every Login As, scan and problem, with search and CSV export.
+- The **Release notes** tab tells you when a newer version is out.
 
-V3.4.7: a brand-new isolated profile can open its first tab before the extension has loaded, which showed "ERR_BLOCKED_BY_CLIENT" until you pressed Refresh. The window now starts on a plain `https://<org>/sfsm-launch#...` page and the extension sends that tab to its launch page as soon as it is running. Profiles are per user again (the per-version profiles from 3.4.6 are gone).
+## Updating
 
-# SF Session Manager V3.4.6
+1. Download the new ZIP and run the same `Expand-Archive` command from step 1. It overwrites the old files.
+2. In `edge://extensions`, click **Reload** on SF Session Manager and accept any new permission prompt.
+3. Close any open Login As windows so they pick up the new version.
 
-V3.4.6: isolated profiles are now created per extension version. An existing Edge profile disables the extension when an update adds permissions, which showed up as "ERR_BLOCKED_BY_CLIENT" on the launch page. Old profile folders under your profiles path can be deleted after updating.
+You don't need to run `setup.ps1` again unless you moved the folder or removed and re-added the extension (which gives it a new ID).
 
-# SF Session Manager V3.4.5
+## Troubleshooting
 
-V3.4.5: isolated profiles share your admin's server-side session (that is how the handoff skips the login page), so logging out in one logged the admin out everywhere. The isolated profile now redirects Salesforce's `/secur/logout.jsp` to a page that offers to close the window instead. Close the window when you are done.
+- **"Specified native messaging host not found"** or nothing happens on Login As: `setup.ps1` hasn't run, or the extension ID changed. Run step 3 again with the ID shown in `edge://extensions`, then restart Edge.
+- **The org shows a session problem**: click **Reload tab & rescan** on its card. If it persists, sign in to that org again in your normal tab.
+- **The new window asks you to sign in**: your admin session couldn't be handed over. Sign in as your admin there; the helper on the user's Setup page then offers **Find Salesforce Login action**, which clicks Salesforce's own Login button for you.
+- **A user isn't in the list**: the list shows the first 200 active users. Type 2 or more letters to search every active user in the org.
+- **Logs**: `%LOCALAPPDATA%\SFSessionManager\logs` holds `host.log` and `activity.jsonl`.
 
-# SF Session Manager V3.4.4
+## How your admin session is handled
 
-V3.4.4 redesigns the side panel: org cards sorted ready-first with environment chips (Sandbox/Developer/Scratch), a one-click "Reload tab & rescan" for stale sessions, user cards with initials avatars and profile chips, a Recent section per org, sticky search (Enter launches when exactly one match), an "Opening…" state, toast confirmations, and light/dark themes.
+When you click Login As, the extension reads your admin session cookie for that org and passes it to the local helper. The helper writes a one-time sign-in page into `%LOCALAPPDATA%\SFSessionManager\Profiles`, opens it in the new window and deletes it about 20 seconds later; leftovers are removed on the next launch. That page posts the session to Salesforce's `frontdoor.jsp` and then runs Salesforce's own Login As (`servlet.su`). The session never appears in a URL, on a command line or in the logs, and anything in the activity log that looks like a session ID is redacted.
 
-# SF Session Manager V3.4.3
+Isolated profiles live in `%LOCALAPPDATA%\SFSessionManager\Profiles`, one folder per user. When an update changes the extension's permissions, new folders are created and the old ones can be deleted.
 
-V3.4.3 works like Salesforce Inspector Reloaded's Login As, but in a separate persistent profile instead of incognito: your admin session is handed once to the new isolated profile (private temp file, deleted on read, 2-minute expiry, never on the command line or in logs), signed in via frontdoor, then Salesforce's own `servlet.su` Login As runs for the selected user. Cookies never mix with your normal profile. This replaces the old rule that the SID was never sent to the native host. If the handoff fails it falls back to the normal sign-in + helper flow below.
+## Uninstall
 
-# V3.4.2 notes
+1. Remove the extension in `edge://extensions`.
+2. Delete `C:\Tools\SF-Session-Manager` and `%LOCALAPPDATA%\SFSessionManager`.
+3. Remove the helper registration:
 
-V3.4.2 fixes the helper not finding the Login action: Lightning Setup renders the user record in an iframe, so the helper now runs in all frames (new `webNavigation` permission), also recognises `<input type="button" value="Login">`, and reports how many frames it scanned. V3.4.1 fixed the Login As launch destination. Salesforce Lightning Setup is opened on the org's matching `my.salesforce-setup.com` host instead of sending the Setup route to `my.salesforce.com`, which could redirect to a separate login page.
+```powershell
+Remove-Item "HKCU:\Software\Microsoft\Edge\NativeMessagingHosts\com.sf_session_manager" -ErrorAction SilentlyContinue
+Remove-Item "HKCU:\Software\Google\Chrome\NativeMessagingHosts\com.sf_session_manager" -ErrorAction SilentlyContinue
+```
 
-## Login As workflow
+## Publishing a release (maintainer)
 
-1. Search active users in the discovered Salesforce org.
-2. Click **Login As** beside the selected user.
-3. The selected user's persistent isolated Edge profile opens the Setup user-record route on the org's `my.salesforce-setup.com` host.
-4. If the profile is new, sign in as your administrator in that profile and allow Salesforce to finish loading.
-5. The SF Session Manager helper should appear on the selected user's Setup record. Click **Find Salesforce Login action**.
-6. The helper clicks the official Salesforce Login action only when exactly one matching action is found. Otherwise it asks you to use the visible Salesforce action manually.
-
-## Requirements and limits
-
-- The administrator must have permission to log in as other users, and the org must allow it.
-- A new isolated profile requires its own administrator sign-in. No SID is copied from the original Edge profile.
-- The original profile's SID is used only for org/user discovery; it is never sent to the native host, copied, logged, or persisted.
-- The Setup route and helper are UI-dependent and must be tested against the org's Salesforce UI version.
-
-## Update
-
-Extract over `C:\Tools\SF-Session-Manager`, then reload the extension at `edge://extensions` (accept the new permission prompt), and close any already-open isolated profile windows so they reload the updated extension. The native host is already registered to that folder, so do not rerun `setup.ps1` if you keep the same folder.
+On GitHub, open **Actions → Create release → Run workflow**, select `main`, and choose `patch`, `minor` or `major`. The workflow bumps the version in `extension/manifest.json` and this README's title, commits and tags it, and attaches the ZIP to a new release. Add notes to [CHANGELOG.md](CHANGELOG.md) before you run it.
