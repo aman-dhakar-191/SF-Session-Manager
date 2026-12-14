@@ -4,6 +4,7 @@ Newest first. Versions before 3.4.2 have no notes.
 
 ## Unreleased
 
+- Record access: when your admin tab is on a record, each user has a Record access button that says whether they can read, edit or delete it and why (ownership, View All or Modify All, the org-wide default, a sharing rule, a manual share, a team or a group).
 - Compare two users: click Compare on one user and then on another to see where their access differs: permission sets, system permissions, object access and field access, with Copy as CSV. It only reads permission settings.
 - When Salesforce refuses Login As (for example "Insufficient Privileges" or a frozen user), the new window says why in plain words and offers Try again. If Salesforce keeps reloading instead of finishing Login As, the window retries once by itself before explaining. Errors about the local helper in the side panel now say what to do.
 - The README and the side panel now say why this beats Salesforce's own Login As: your admin tab stays signed in as you, even in orgs with "Force relogin after Login-As-User" on. The README also covers the window frame, the user filters and reconnecting a signed-out window.

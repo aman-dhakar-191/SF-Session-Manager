@@ -341,6 +341,121 @@ async function compareUsers(apiOrigin, aId, bId) {
   };
 }
 
+// ---- Why can this user see this record (read only). Reads the user's access
+// level for one record, that record's owner and share rows, and the user's
+// permissions on that one object. Nothing is written or stored.
+const SHARING_LABEL = {
+  Private: 'Private', Read: 'Public Read Only', ReadWrite: 'Public Read/Write', ReadWriteTransfer: 'Public Read/Write/Transfer',
+  FullAccess: 'Public Full Access', ControlledByParent: 'Controlled by Parent', ControlledByCampaign: 'Controlled by Campaign',
+  ControlledByLeadOrContact: 'Controlled by Lead or Contact'
+};
+const ROW_CAUSE = {
+  Owner: 'as the owner', Manual: 'by a manual share', Rule: 'by a sharing rule', Team: 'through the account or opportunity team',
+  ImplicitChild: 'through access to the parent account', ImplicitParent: 'through access to a child record',
+  Territory: 'through a territory', TerritoryRule: 'through a territory rule', RelatedPortalUser: 'as a related portal user'
+};
+
+async function recordAccess(apiOrigin, userId, recordId, objectName) {
+  if (!USER_ID.test(userId) || !SOQL_ID.test(recordId) || !/^[A-Za-z][A-Za-z0-9_]{0,79}$/.test(objectName)) {
+    throw new Error('Open a record page in your admin tab first.');
+  }
+  const sid = await getSid(apiOrigin);
+  const one = async soql => (await query(apiOrigin, sid, soql)).records?.[0] || null;
+  const tryQuery = async soql => { try { return (await query(apiOrigin, sid, soql)).records || []; } catch (_) { return null; } };
+  const [access, user] = await Promise.all([
+    one(`SELECT RecordId, HasReadAccess, HasEditAccess, HasDeleteAccess, MaxAccessLevel FROM UserRecordAccess WHERE UserId = '${userId}' AND RecordId = '${recordId}'`),
+    one(`SELECT Id, Name, UserRoleId, UserRole.Name, UserType, Profile.Name FROM User WHERE Id = '${userId}'`)
+  ]);
+  const reasons = [];
+  const notes = [];
+  const owned = await tryQuery(`SELECT Id, OwnerId, Owner.Name FROM ${objectName} WHERE Id = '${recordId}'`);
+  const record = owned?.[0] || null;
+  if (record?.OwnerId && record.OwnerId.slice(0, 15) === userId.slice(0, 15)) reasons.push('They own this record.');
+  else if (record?.Owner?.Name) notes.push(`The record is owned by ${record.Owner.Name}.`);
+
+  // Permissions from the profile and permission sets, for this object only.
+  const assignments = (await queryAll(apiOrigin, sid,
+    `SELECT PermissionSetId, PermissionSet.Label, PermissionSet.IsOwnedByProfile, PermissionSet.Profile.Name FROM PermissionSetAssignment WHERE AssigneeId = '${userId}'`)).records;
+  const setName = id => {
+    const a = assignments.find(x => x.PermissionSetId === id);
+    return a?.PermissionSet?.IsOwnedByProfile ? `the ${a.PermissionSet.Profile?.Name || 'user\'s'} profile` : `the ${a?.PermissionSet?.Label || id} permission set`;
+  };
+  const sets = idList(assignments.map(a => a.PermissionSetId));
+  let canRead = false;
+  if (sets) {
+    const [objectPerms, systemPerms] = await Promise.all([
+      query(apiOrigin, sid, `SELECT ParentId, PermissionsRead, PermissionsEdit, PermissionsViewAllRecords, PermissionsModifyAllRecords FROM ObjectPermissions WHERE ParentId IN (${sets}) AND SobjectType = '${objectName}'`),
+      query(apiOrigin, sid, `SELECT Id, PermissionsViewAllData, PermissionsModifyAllData FROM PermissionSet WHERE Id IN (${sets}) AND (PermissionsViewAllData = true OR PermissionsModifyAllData = true)`)
+    ]);
+    for (const p of systemPerms.records || []) {
+      reasons.push(`${p.PermissionsModifyAllData ? 'Modify All Data' : 'View All Data'} from ${setName(p.Id)} lets them see every record.`);
+      canRead = true;
+    }
+    for (const p of objectPerms.records || []) {
+      if (p.PermissionsModifyAllRecords || p.PermissionsViewAllRecords) {
+        reasons.push(`${p.PermissionsModifyAllRecords ? 'Modify All' : 'View All'} on ${objectName} from ${setName(p.ParentId)} lets them see every ${objectName}.`);
+      }
+      if (p.PermissionsRead) canRead = true;
+    }
+  }
+  if (!canRead) notes.push(`They have no Read permission on ${objectName} from their profile or permission sets, so sharing alone can't give them access.`);
+
+  // Organization-wide default for this object.
+  const entity = (await tryQuery(`SELECT InternalSharingModel, ExternalSharingModel FROM EntityDefinition WHERE QualifiedApiName = '${objectName}'`))?.[0];
+  const external = user?.UserType && user.UserType !== 'Standard';
+  const model = external ? entity?.ExternalSharingModel : entity?.InternalSharingModel;
+  if (model) {
+    const label = SHARING_LABEL[model] || model;
+    if (/^(Read|ReadWrite|ReadWriteTransfer|FullAccess)$/.test(model)) reasons.push(`The ${external ? 'external' : 'internal'} org-wide default for ${objectName} is ${label}.`);
+    else notes.push(`The ${external ? 'external' : 'internal'} org-wide default for ${objectName} is ${label}.`);
+  }
+
+  // Share rows on this record, matched against the user and their groups.
+  const custom = /__c$/.test(objectName);
+  const shareObject = custom ? objectName.replace(/__c$/, '__Share') : `${objectName}Share`;
+  const shareField = custom ? 'ParentId' : `${objectName}Id`;
+  const levelField = custom ? 'AccessLevel' : `${objectName}AccessLevel`;
+  const shares = await tryQuery(`SELECT UserOrGroupId, RowCause, ${levelField} FROM ${shareObject} WHERE ${shareField} = '${recordId}' LIMIT 500`);
+  if (shares && shares.length) {
+    const groupIds = new Set();
+    const members = await tryQuery(`SELECT GroupId FROM GroupMember WHERE UserOrGroupId = '${userId}' LIMIT 1000`);
+    (members || []).forEach(m => groupIds.add(m.GroupId));
+    if (user?.UserRoleId) {
+      const roleGroups = await tryQuery(`SELECT Id FROM Group WHERE RelatedId = '${user.UserRoleId}'`);
+      (roleGroups || []).forEach(g => groupIds.add(g.Id));
+    }
+    const shareGroups = shares.filter(s => String(s.UserOrGroupId).startsWith('00G')).map(s => s.UserOrGroupId);
+    const groupNames = new Map();
+    if (shareGroups.length) {
+      const rows = await tryQuery(`SELECT Id, Name, DeveloperName, Type, Related.Name FROM Group WHERE Id IN (${idList(shareGroups)})`);
+      (rows || []).forEach(g => groupNames.set(g.Id, g.Type === 'Role' || g.Type === 'RoleAndSubordinates' || g.Type === 'RoleAndSubordinatesInternal'
+        ? `the ${g.Related?.Name || g.DeveloperName} role${g.Type === 'Role' ? '' : ' and its subordinates'}`
+        : `the ${g.Name || g.DeveloperName} ${g.Type === 'Queue' ? 'queue' : 'group'}`));
+    }
+    let unmatchedGroups = 0;
+    for (const s of shares) {
+      const how = ROW_CAUSE[s.RowCause] || `(${s.RowCause})`;
+      const level = String(s[levelField] || '').replace('All', 'Full access').replace('Edit', 'Read/Write');
+      if (String(s.UserOrGroupId).slice(0, 15) === userId.slice(0, 15)) {
+        if (s.RowCause !== 'Owner') reasons.push(`Shared with them directly ${how}${level ? ` (${level})` : ''}.`);
+      } else if (groupIds.has(s.UserOrGroupId)) {
+        reasons.push(`Shared with ${groupNames.get(s.UserOrGroupId) || 'a group they are in'} ${how}${level ? ` (${level})` : ''}.`);
+      } else if (String(s.UserOrGroupId).startsWith('00G')) unmatchedGroups++;
+    }
+    if (unmatchedGroups) notes.push(`${unmatchedGroups} more share${unmatchedGroups === 1 ? ' goes' : 's go'} to groups or roles they aren't directly in. They may still get access through the role hierarchy or a nested group.`);
+  }
+  if (access?.HasReadAccess && !reasons.length) {
+    notes.push('Salesforce says they can see it, but the reason is outside what this check covers, such as the role hierarchy above the owner, a nested group, a territory or an Experience Cloud sharing set.');
+  }
+  return {
+    ok: true,
+    object: objectName, recordId,
+    user: { Id: userId, Name: user?.Name || userId, role: user?.UserRole?.Name || '', profile: user?.Profile?.Name || '' },
+    access: { read: !!access?.HasReadAccess, edit: !!access?.HasEditAccess, del: !!access?.HasDeleteAccess, level: access?.MaxAccessLevel || 'None' },
+    reasons, notes
+  };
+}
+
 // Login As: count Login actions in every frame of the sender's tab; click only
 // when exactly one exists across all frames.
 async function runLoginAs(tabId) {
@@ -472,6 +587,13 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     discoverTabs()
       .then(sendResponse)
       .catch(error => sendResponse({ error: error.message || String(error) }));
+    return true;
+  }
+
+  if (message.type === 'SFSM_RECORD_ACCESS') {
+    recordAccess(String(message.apiOrigin || ''), String(message.userId || ''), String(message.recordId || ''), String(message.object || ''))
+      .then(sendResponse)
+      .catch(error => sendResponse({ ok: false, error: error.message || String(error) }));
     return true;
   }
 
