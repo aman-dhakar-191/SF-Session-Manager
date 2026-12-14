@@ -456,6 +456,39 @@ async function recordAccess(apiOrigin, userId, recordId, objectName) {
   };
 }
 
+// ---- Personas: find the user in this org who best matches a saved persona.
+// The same person's username usually differs only by a sandbox suffix
+// (jane@acme.com in production, jane@acme.com.uat in a sandbox), so the part
+// before the @ is the strongest signal, then profile and role.
+async function findPersona(apiOrigin, persona) {
+  const p = persona || {};
+  const username = String(p.username || '').slice(0, 254);
+  const local = username.includes('@') ? username.split('@')[0] : '';
+  const profile = String(p.profile || '').slice(0, 120);
+  const role = String(p.role || '').slice(0, 120);
+  const where = [];
+  if (local) where.push(`Username LIKE '${soqlLike(local)}@%'`);
+  if (profile) where.push(`Profile.Name = '${soqlString(profile)}'`);
+  if (!where.length) throw new Error('This persona has no username or profile to match on.');
+  const sid = await getSid(apiOrigin);
+  const result = await query(apiOrigin, sid,
+    `SELECT Id, Name, Username, Profile.Name, UserRole.Name, UserType FROM User WHERE IsActive = true AND (${where.join(' OR ')}) ORDER BY Name LIMIT 100`);
+  const sameBase = (a, b) => a === b || a.startsWith(b + '.') || b.startsWith(a + '.');
+  const scored = (result.records || []).map(u => {
+    const un = String(u.Username || '').toLowerCase();
+    let score = 0; const why = [];
+    if (username && sameBase(un, username.toLowerCase())) { score += 100; why.push('same username'); }
+    else if (local && un.split('@')[0] === local.toLowerCase()) { score += 60; why.push('same name before the @'); }
+    if (profile && u.Profile?.Name === profile) { score += 20; why.push('same profile'); }
+    if (role && u.UserRole?.Name === role) { score += 10; why.push('same role'); }
+    return {
+      user: { Id: u.Id, Name: u.Name, Username: u.Username, Profile: u.Profile ? { Name: u.Profile.Name } : null, UserRole: u.UserRole ? { Name: u.UserRole.Name } : null, IsActive: true, UserType: u.UserType },
+      score, why: why.join(', ')
+    };
+  }).filter(m => m.score > 0).sort((a, b) => b.score - a.score || a.user.Name.localeCompare(b.user.Name));
+  return { ok: true, matches: scored.slice(0, 5) };
+}
+
 // Login As: count Login actions in every frame of the sender's tab; click only
 // when exactly one exists across all frames.
 async function runLoginAs(tabId) {
@@ -587,6 +620,13 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     discoverTabs()
       .then(sendResponse)
       .catch(error => sendResponse({ error: error.message || String(error) }));
+    return true;
+  }
+
+  if (message.type === 'SFSM_FIND_PERSONA') {
+    findPersona(String(message.apiOrigin || ''), message.persona)
+      .then(sendResponse)
+      .catch(error => sendResponse({ ok: false, error: error.message || String(error) }));
     return true;
   }
 
