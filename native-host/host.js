@@ -108,7 +108,7 @@ function profileInfo(config, key) {
     const info = JSON.parse(fs.readFileSync(path.join(config.profilesPath, key, 'sf-session-manager.json'), 'utf8'));
     return {
       profileKey: key, orgId: info.orgId, userId: info.userId, username: info.username,
-      userName: info.userName, orgLabel: info.orgLabel, orgOrigin: info.orgOrigin, env: info.env || ''
+      userName: info.userName, orgLabel: info.orgLabel, orgOrigin: info.orgOrigin, env: info.env || '', network: info.network || null
     };
   } catch (_) { return null; }
 }
@@ -191,6 +191,12 @@ function launch(message) {
   const userName = cleanLabel(message.userName, username || 'Salesforce User');
   const orgLabel = cleanLabel(message.orgLabel, new URL(orgOrigin).hostname);
   const env = ['production', 'sandbox', 'developer', 'scratch'].includes(message.env) ? message.env : '';
+  // Optional Experience Cloud site: log in to the site as the user instead of
+  // the internal app. Needs the site (Network) ID and the user's Contact ID.
+  const net = message.network || null;
+  const network = net && /^0DB[a-zA-Z0-9]{12}([a-zA-Z0-9]{3})?$/.test(String(net.id || '')) &&
+    /^003[a-zA-Z0-9]{12}([a-zA-Z0-9]{3})?$/.test(String(net.contactId || ''))
+    ? { id: String(net.id), contactId: String(net.contactId), name: cleanLabel(net.name, 'Experience site') } : null;
   // Optional window placement, used to tile several users side by side.
   const place = message.window || null;
   const inRange = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
@@ -203,18 +209,18 @@ function launch(message) {
   // nobody can approve that inside an isolated window.
   const permKey = /^[a-f0-9]{12}$/.test(String(message.permissionsKey || '')) ? String(message.permissionsKey) : '';
   const key = crypto.createHash('sha256')
-    .update(`${orgId.toLowerCase()}|${userId.toLowerCase()}${permKey ? '|p' + permKey : ''}`)
+    .update(`${orgId.toLowerCase()}|${userId.toLowerCase()}${permKey ? '|p' + permKey : ''}${network ? '|n' + network.id.slice(0, 15).toLowerCase() : ''}`)
     .digest('hex').slice(0, 24);
   const profileDir = path.join(config.profilesPath, key);
   const existed = fs.existsSync(path.join(profileDir, 'Default'));
   fs.mkdirSync(profileDir, { recursive: true });
 
   fs.writeFileSync(path.join(profileDir, 'sf-session-manager.json'), JSON.stringify({
-    profileKey: key, orgId, userId, username, userName, orgLabel, orgOrigin, env,
+    profileKey: key, orgId, userId, username, userName, orgLabel, orgOrigin, env, network,
     updatedAt: new Date().toISOString()
   }, null, 2), 'utf8');
 
-  const label = `SF | ${orgLabel} · ${userName}`;
+  const label = `SF | ${orgLabel} · ${userName}${network ? ` · ${network.name}` : ''}`;
   // Salesforce serves Lightning Setup on the org's my.salesforce-setup.com
   // host. Use that same host for the Setup user record; sending this URL to
   // my.salesforce.com can bounce to a separate login flow and lose the admin
@@ -242,10 +248,15 @@ function launch(message) {
             !/^\/(secur|servlet)\//i.test(requested)) landing = requested;
       } catch (_) {}
     }
-    const suUrl = `${orgOrigin}/servlet/servlet.su?oid=${encodeURIComponent(orgId)}` +
-      `&suorgadminid=${encodeURIComponent(userId)}` +
-      `&retURL=${encodeURIComponent('/' + userId)}` +
-      `&targetURL=${encodeURIComponent(landing)}`;
+    const suUrl = network
+      ? `${orgOrigin}/servlet/servlet.su?oid=${encodeURIComponent(orgId)}` +
+        `&retURL=${encodeURIComponent('/' + network.contactId)}` +
+        `&sunetworkid=${encodeURIComponent(network.id)}` +
+        `&sunetworkuserid=${encodeURIComponent(userId)}`
+      : `${orgOrigin}/servlet/servlet.su?oid=${encodeURIComponent(orgId)}` +
+        `&suorgadminid=${encodeURIComponent(userId)}` +
+        `&retURL=${encodeURIComponent('/' + userId)}` +
+        `&targetURL=${encodeURIComponent(landing)}`;
     // Sign-in page written by the host and opened straight from disk. It does
     // not depend on the extension being loaded in the new profile (first-run
     // profiles can open their first tab before it is, and a stopped extension

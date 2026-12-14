@@ -210,7 +210,7 @@ function renderReconnects() {
           payload: {
             action: 'launch', userId: entry.userId, orgId: entry.orgId,
             username: entry.username, userName: entry.userName,
-            orgLabel: entry.orgLabel, orgOrigin: org.origin, env: entry.env || orgEnv(org)
+            orgLabel: entry.orgLabel, orgOrigin: org.origin, env: entry.env || orgEnv(org), network: entry.network || null
           }
         });
         if (!result?.ok) throw new Error(result?.error || 'Native host launch failed.');
@@ -488,6 +488,14 @@ function userCard(user) {
   cmp.addEventListener('click', () => pickForCompare(user));
   const buttons = make('div', 'user-buttons');
   buttons.append(btn, cmp);
+  if (isSiteUser(user)) {
+    const site = make('button', 'secondary small compare-btn', 'Site');
+    site.type = 'button';
+    site.title = `Log in to an Experience Cloud site as ${user.Name}`;
+    site.disabled = state.launching != null;
+    site.addEventListener('click', () => openSiteLogin(state.selected, user, site, card));
+    buttons.append(site);
+  }
   if (state.record) {
     const why = make('button', 'secondary small compare-btn', 'Record access');
     why.type = 'button';
@@ -821,13 +829,47 @@ function renderRecordAccess(r) {
   list('Also worth knowing', r.notes);
 }
 
-async function launchProfile(org, user, btn) {
+/* ---------- Experience Cloud sites ---------- */
+const isSiteUser = u => u.UserType && !['Standard', 'Guest', 'AutomatedProcess', 'CsnOnly'].includes(u.UserType);
+
+async function openSiteLogin(org, user, btn, card) {
+  btn.disabled = true; btn.textContent = 'Finding sites…';
+  try {
+    const r = await chrome.runtime.sendMessage({ type: 'SFSM_USER_SITES', apiOrigin: org.apiOrigin, userId: user.Id });
+    if (!r?.ok) throw new Error(r?.error || 'Could not read this user\'s sites.');
+    const live = r.sites.filter(s => !s.status || s.status === 'Live');
+    const sites = live.length ? live : r.sites;
+    if (!sites.length) throw new Error(`${user.Name} isn't a member of any Experience Cloud site.`);
+    if (sites.length === 1) {
+      btn.textContent = 'Site';
+      await launchProfile(org, user, btn, { id: sites[0].id, contactId: r.contactId, name: sites[0].name });
+      return;
+    }
+    // Several sites: let the admin pick one inside the card.
+    card.querySelector('.site-picker')?.remove();
+    const picker = make('div', 'site-picker');
+    picker.append(make('div', 'muted small-note', 'Log in to which site?'));
+    sites.forEach(s => {
+      const b = make('button', 'secondary small', `${s.name}${s.status && s.status !== 'Live' ? ` (${s.status})` : ''}`);
+      b.type = 'button';
+      b.addEventListener('click', () => launchProfile(org, user, b, { id: s.id, contactId: r.contactId, name: s.name }));
+      picker.append(b);
+    });
+    card.querySelector('.user-info')?.append(picker);
+    btn.textContent = 'Site'; btn.disabled = false;
+  } catch (e) {
+    toast(friendlyError(e.message), true);
+    btn.textContent = 'Site'; btn.disabled = false;
+  }
+}
+
+async function launchProfile(org, user, btn, network = null) {
   if (state.launching) return;
   state.launching = user.Id;
   document.querySelectorAll('.user-card .primary').forEach(b => { b.disabled = true; });
   btn.textContent = 'Opening…';
   try {
-    const landing = (!$('same-page-row').hidden && $('same-page').checked) ? await liveLandingPath(org) : null;
+    const landing = (!network && !$('same-page-row').hidden && $('same-page').checked) ? await liveLandingPath(org) : null;
     const result = await chrome.runtime.sendMessage({
       type: 'SFSM_LAUNCH',
       payload: {
@@ -836,11 +878,14 @@ async function launchProfile(org, user, btn) {
         orgLabel: org.orgName || org.orgHost,
         orgOrigin: org.origin,
         env: orgEnv(org),
-        landingPath: landing
+        landingPath: landing,
+        network
       }
     });
     if (!result?.ok) throw new Error(result?.error || 'Native host launch failed.');
-    toast(`${user.Name}: ${result.message} Close that window when done.`);
+    toast(network
+      ? `${user.Name}: opening the ${network.name} site as them. Close that window when done.`
+      : `${user.Name}: ${result.message} Close that window when done.`);
     if (state.tab === 'activity') loadActivity();
     await saveRecent(org, user.Id);
   } catch (e) {
