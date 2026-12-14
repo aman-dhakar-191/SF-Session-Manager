@@ -39,6 +39,16 @@
     </label>
     <div class="search-wrap">
       <div class="search"><span aria-hidden="true">⌕</span><input id="search" type="search" placeholder="Search name, username or profile" autocomplete="off"></div>
+      <div class="user-filters" role="group" aria-label="Filter users">
+        <select id="filter-profile" aria-label="Profile"><option value="">All profiles</option></select>
+        <select id="filter-role" aria-label="Role"><option value="">All roles</option></select>
+        <select id="filter-type" aria-label="User type">
+          <option value="">All types</option>
+          <option value="internal">Internal</option>
+          <option value="external">External</option>
+        </select>
+        <label class="hide-int"><input type="checkbox" id="filter-hide-int" checked> Hide integration users</label>
+      </div>
     </div>
     <div id="user-status" class="status" role="status"></div>
     <div id="users" class="stack"></div>

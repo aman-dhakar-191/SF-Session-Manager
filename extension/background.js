@@ -172,23 +172,67 @@ function soqlLike(value) {
 // Without a search term: the first 200 active users by name. With one: up to
 // 200 active users whose name, username or profile contains it, so users past
 // the first 200 can still be found in large orgs.
-async function queryUsers(apiOrigin, search) {
+// Integration and automation users: API-only profiles and Salesforce's own
+// automated process user. Matched by profile name, so custom names that do not
+// contain these words are not caught.
+const INTEGRATION_PROFILE_WORDS = ['Integration', 'API Only'];
+
+function soqlString(value) { return String(value).replace(/[\\']/g, ch => `\\${ch}`); }
+
+function userFilterClause(filters = {}) {
+  const parts = [];
+  const profile = String(filters.profile || '').slice(0, 120);
+  const role = String(filters.role || '').slice(0, 120);
+  if (profile) parts.push(`Profile.Name = '${soqlString(profile)}'`);
+  if (role === '(none)') parts.push('UserRoleId = null');
+  else if (role) parts.push(`UserRole.Name = '${soqlString(role)}'`);
+  if (filters.type === 'internal') parts.push("UserType = 'Standard'");
+  if (filters.type === 'external') parts.push("UserType != 'Standard'");
+  if (filters.hideIntegration) {
+    parts.push("UserType != 'AutomatedProcess'");
+    for (const word of INTEGRATION_PROFILE_WORDS) parts.push(`(NOT Profile.Name LIKE '%${soqlLike(word)}%')`);
+  }
+  return parts.map(p => ` AND ${p}`).join('');
+}
+
+// Profile and role names of all active users, for the filter menus. Best effort:
+// an org where these grouped queries fail still gets the names from loaded users.
+async function userFacets(apiOrigin, sid) {
+  const names = async (soql) => {
+    try {
+      const r = await query(apiOrigin, sid, soql);
+      return (r.records || []).map(rec => rec.n).filter(Boolean).sort((a, b) => a.localeCompare(b));
+    } catch (_) { return null; }
+  };
+  const [profiles, roles] = await Promise.all([
+    names('SELECT Profile.Name n FROM User WHERE IsActive = true GROUP BY Profile.Name LIMIT 500'),
+    names('SELECT UserRole.Name n FROM User WHERE IsActive = true GROUP BY UserRole.Name LIMIT 500')
+  ]);
+  return { profiles, roles };
+}
+
+async function queryUsers(apiOrigin, search, filters, withFacets) {
   const sid = await getSid(apiOrigin);
   const term = String(search || '').trim().slice(0, 80);
-  const filter = term
+  const filter = (term
     ? ` AND (Name LIKE '%${soqlLike(term)}%' OR Username LIKE '%${soqlLike(term)}%' OR Profile.Name LIKE '%${soqlLike(term)}%')`
-    : '';
-  const soql = `SELECT Id, Name, Username, Profile.Name, IsActive, UserType FROM User WHERE IsActive = true${filter} ORDER BY Name LIMIT ${USER_LIMIT}`;
-  const result = await query(apiOrigin, sid, soql);
+    : '') + userFilterClause(filters || {});
+  const soql = `SELECT Id, Name, Username, Profile.Name, UserRole.Name, IsActive, UserType FROM User WHERE IsActive = true${filter} ORDER BY Name LIMIT ${USER_LIMIT}`;
+  const [result, facets] = await Promise.all([
+    query(apiOrigin, sid, soql),
+    withFacets ? userFacets(apiOrigin, sid) : null
+  ]);
   const records = result.records || [];
   return {
     ok: true,
     truncated: records.length >= USER_LIMIT,
+    facets,
     users: records.map(user => ({
       Id: user.Id,
       Name: user.Name,
       Username: user.Username,
       Profile: user.Profile ? { Name: user.Profile.Name } : null,
+      UserRole: user.UserRole ? { Name: user.UserRole.Name } : null,
       IsActive: user.IsActive,
       UserType: user.UserType
     }))
@@ -318,7 +362,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 
   if (message.type === 'SFSM_QUERY_USERS') {
-    queryUsers(String(message.apiOrigin || ''), message.search)
+    queryUsers(String(message.apiOrigin || ''), message.search, message.filters, !!message.facets)
       .then(sendResponse)
       .catch(error => sendResponse({ ok: false, error: error.message || String(error) }));
     return true;
