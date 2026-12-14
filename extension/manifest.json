@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "SF Session Manager",
-  "version": "3.6.1",
+  "version": "4.0.0",
   "description": "Salesforce user discovery with isolated profiles and Setup-domain Login As workflow.",
   "permissions": [
     "tabs",
