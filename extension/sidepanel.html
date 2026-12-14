@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SF Session Manager</title>
+<link rel="stylesheet" href="sidepanel.css">
+</head>
+<body>
+<header class="top">
+  <div class="mark">SF</div>
+  <div class="brand"><h1>Session Manager</h1><p>Login As in isolated profiles</p></div>
+  <button id="refresh" class="icon" title="Rescan Salesforce tabs" aria-label="Rescan Salesforce tabs">↻</button>
+</header>
+
+<nav class="tabs" role="tablist">
+  <button id="tab-orgs" class="tab active" role="tab" aria-selected="true" type="button">Orgs</button>
+  <button id="tab-activity" class="tab" role="tab" aria-selected="false" type="button">Activity</button>
+</nav>
+
+<main>
+  <section id="orgs-view">
+    <div class="section-head"><span>SALESFORCE ORGS</span><span id="org-count"></span></div>
+    <div id="status" class="status" role="status">Scanning Salesforce tabs…</div>
+    <div id="orgs" class="stack"></div>
+  </section>
+
+  <section id="users-section" hidden>
+    <button id="back" class="text-button" type="button">← All orgs</button>
+    <div class="selected-head">
+      <h2 id="selected-org"></h2>
+      <div id="selected-user" class="muted"></div>
+    </div>
+    <label class="same-page" id="same-page-row" hidden>
+      <input type="checkbox" id="same-page" checked>
+      <span><span class="same-title">Open the page I'm on</span><span id="same-path" class="muted mono"></span></span>
+    </label>
+    <div class="search-wrap">
+      <div class="search"><span aria-hidden="true">⌕</span><input id="search" type="search" placeholder="Search name, username or profile" autocomplete="off"></div>
+    </div>
+    <div id="user-status" class="status" role="status"></div>
+    <div id="users" class="stack"></div>
+  </section>
+
+  <section id="activity-view" hidden>
+    <div class="activity-tools">
+      <div class="filters" role="group" aria-label="Filter activity">
+        <button class="filter active" data-filter="all" type="button">All</button>
+        <button class="filter" data-filter="launch" type="button">Logins</button>
+        <button class="filter" data-filter="problem" type="button">Problems</button>
+      </div>
+      <div class="tool-buttons">
+        <button id="activity-refresh" class="secondary small" type="button">Refresh</button>
+        <button id="activity-export" class="secondary small" type="button">Export</button>
+        <button id="activity-clear" class="secondary small" type="button">Clear</button>
+      </div>
+    </div>
+    <div class="search-wrap flat">
+      <div class="search"><span aria-hidden="true">⌕</span><input id="activity-search" type="search" placeholder="Search activity" autocomplete="off"></div>
+    </div>
+    <div id="activity-status" class="status" role="status"></div>
+    <div id="activity" class="stack"></div>
+  </section>
+</main>
+
+<div id="toast" class="toast" hidden role="status"></div>
+<footer><span class="dot"></span><span>Opens the user in a separate browser profile. When you're done, close that window. Don't use Log Out: it shares your admin session and would log you out here too.</span></footer>
+<script src="sidepanel.js"></script>
+</body>
+</html>

@@ -1,0 +1,85 @@
+{
+  "manifest_version": 3,
+  "name": "SF Session Manager",
+  "version": "3.6.1",
+  "description": "Salesforce user discovery with isolated profiles and Setup-domain Login As workflow.",
+  "permissions": [
+    "tabs",
+    "sidePanel",
+    "nativeMessaging",
+    "storage",
+    "cookies",
+    "webNavigation",
+    "declarativeNetRequest"
+  ],
+  "host_permissions": [
+    "https://*.salesforce.com/*",
+    "https://salesforce.com/*",
+    "https://*.my.salesforce.com/*",
+    "https://*.force.com/*",
+    "https://force.com/*",
+    "https://*.visualforce.com/*",
+    "https://*.vf.force.com/*",
+    "https://*.salesforce-setup.com/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "side_panel": {
+    "default_path": "sidepanel.html"
+  },
+  "action": {
+    "default_title": "SF Session Manager"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://*.my.salesforce.com/sfsm-launch*"
+      ],
+      "js": [
+        "launch-redirect.js"
+      ],
+      "run_at": "document_start",
+      "all_frames": false
+    },
+    {
+      "matches": [
+        "https://*.salesforce.com/*",
+        "https://salesforce.com/*",
+        "https://*.force.com/*",
+        "https://force.com/*",
+        "https://*.salesforce-setup.com/*",
+        "https://*.visualforce.com/*",
+        "https://*.vf.force.com/*"
+      ],
+      "js": [
+        "login-as-helper.js"
+      ],
+      "run_at": "document_idle",
+      "all_frames": true
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "logout-blocked.html",
+        "logout-blocked.js",
+        "launch.html",
+        "launch.js"
+      ],
+      "matches": [
+        "https://*.salesforce.com/*",
+        "https://*.force.com/*",
+        "https://*.salesforce-setup.com/*"
+      ]
+    },
+    {
+      "resources": [
+        "ping.js"
+      ],
+      "matches": [
+        "file:///*"
+      ]
+    }
+  ]
+}

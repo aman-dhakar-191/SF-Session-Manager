@@ -1,0 +1,403 @@
+'use strict';
+const $ = id => document.getElementById(id);
+const state = { orgs: [], selected: null, users: [], recentIds: [], launching: null, tab: 'orgs', usersOpen: false };
+const activity = { entries: [], filter: 'all' };
+
+function logEvent(entry) {
+  try { chrome.runtime.sendMessage({ type: 'SFSM_LOG', entry }).catch(() => {}); } catch (_) {}
+}
+
+function make(tag, cls, text) {
+  const node = document.createElement(tag);
+  if (cls) node.className = cls;
+  if (text != null) node.textContent = text;
+  return node;
+}
+function status(el, message, error = false) { el.textContent = message; el.classList.toggle('error', error); }
+
+let toastTimer;
+function toast(message, error = false) {
+  const t = $('toast');
+  t.textContent = message; t.hidden = false; t.classList.toggle('error', error);
+  clearTimeout(toastTimer);
+  if (!error) toastTimer = setTimeout(() => { t.hidden = true; }, 6000);
+}
+
+function envLabel(host) {
+  const h = String(host || '').toLowerCase();
+  if (h.includes('.sandbox.')) return 'Sandbox';
+  if (h.includes('.scratch.')) return 'Scratch org';
+  if (h.includes('.develop.') || h.includes('.trailblaze.')) return 'Developer';
+  return null;
+}
+const shortHost = host => String(host || '').replace(/\.my\.salesforce\.com$/i, '');
+function initials(name) {
+  const parts = String(name || '?').trim().split(/\s+/);
+  return ((parts[0]?.[0] || '?') + (parts.length > 1 ? parts[parts.length - 1][0] : '')).toUpperCase();
+}
+function hue(text) {
+  let h = 0;
+  for (const c of String(text)) h = (h * 31 + c.charCodeAt(0)) % 360;
+  return h;
+}
+
+/* The page the admin tab is on, as a relative path, so the target user can
+   land on the same record/page. Only Salesforce app pages qualify. */
+function landingPathFor(org) {
+  try {
+    const u = new URL(org.url || '');
+    const host = u.hostname.toLowerCase();
+    const ok = host.endsWith('.lightning.force.com') || host.endsWith('.my.salesforce.com') || host.endsWith('.my.salesforce-setup.com');
+    if (u.protocol !== 'https:' || !ok) return null;
+    const path = u.pathname + u.search;
+    if (path === '/' || path.startsWith('//') || /^\/(secur|servlet)\//i.test(path) || path.length > 1500) return null;
+    return path;
+  } catch (_) { return null; }
+}
+
+/* Reads the admin's CURRENT tab (not the one captured at scan time), so the page
+   link follows whatever record or list the admin has open now. */
+async function liveLandingPath(org) {
+  const apiHost = host => host.endsWith('.lightning.force.com') ? host.replace(/\.lightning\.force\.com$/, '.my.salesforce.com')
+    : host.endsWith('.my.salesforce-setup.com') ? host.replace(/\.my\.salesforce-setup\.com$/, '.my.salesforce.com') : host;
+  let orgHost = '';
+  try { orgHost = new URL(org.apiOrigin).hostname.toLowerCase(); } catch (_) {}
+  let tab = null;
+  try {
+    const active = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+    tab = active.find(t => { try { return apiHost(new URL(t.url).hostname.toLowerCase()) === orgHost; } catch (_) { return false; } }) || null;
+    if (!tab && org.tabId != null) tab = await chrome.tabs.get(org.tabId);
+  } catch (_) {}
+  return landingPathFor(tab ? { url: tab.url } : org);
+}
+
+async function refreshLanding() {
+  if (state.tab !== 'orgs' || !state.usersOpen || !state.selected) return;
+  const landing = await liveLandingPath(state.selected);
+  $('same-page-row').hidden = !landing;
+  $('same-path').textContent = landing ? decodeURIComponent(landing).slice(0, 120) : '';
+  $('same-path').title = landing || '';
+}
+
+/* ---------- Orgs ---------- */
+async function scan() {
+  const refresh = $('refresh');
+  refresh.classList.add('spin');
+  $('orgs').replaceChildren(); $('org-count').textContent = '';
+  status($('status'), 'Checking Salesforce sessions…');
+  try {
+    const result = await chrome.runtime.sendMessage({ type: 'SFSM_DISCOVER_TABS' });
+    if (!Array.isArray(result)) throw new Error(result?.error || 'Could not scan tabs.');
+    // Usable sessions first, then by name.
+    state.orgs = result.sort((a, b) =>
+      (b.status === 'authenticated') - (a.status === 'authenticated') ||
+      String(a.orgName || a.orgHost).localeCompare(String(b.orgName || b.orgHost)));
+    $('org-count').textContent = `${result.filter(o => o.status === 'authenticated').length} of ${result.length} ready`;
+    if (!result.length) { status($('status'), 'No Salesforce org tabs found. Open Salesforce in this browser and rescan.'); return; }
+    status($('status'), '');
+    renderOrgs();
+    const ready = result.filter(o => o.status === 'authenticated').length;
+    logEvent({ type: 'scan', level: 'info', message: `Scanned Salesforce tabs: ${ready} of ${result.length} orgs ready` });
+    result.filter(o => o.status !== 'authenticated').forEach(o => logEvent({
+      type: 'scan', level: 'warn', message: 'Org session problem', org: o.orgName || shortHost(o.orgHost), detail: o.error || 'Session unavailable'
+    }));
+  } catch (e) {
+    status($('status'), e.message, true);
+  } finally {
+    refresh.classList.remove('spin');
+  }
+}
+
+function renderOrgs() {
+  $('orgs').replaceChildren();
+  for (const org of state.orgs) {
+    const ok = org.status === 'authenticated';
+    const card = make('article', 'org-card' + (ok ? '' : ' dim'));
+    const top = make('div', 'org-top');
+    const main = make('div', 'org-main');
+    main.append(make('div', 'org-name', org.orgName || shortHost(org.orgHost) || 'Salesforce org'));
+
+    const line = make('div', 'org-line');
+    const env = envLabel(org.orgHost);
+    if (env) line.append(make('span', 'chip env', env));
+    line.append(make('span', 'chip mono', shortHost(org.orgHost)));
+    main.append(line);
+    if (ok && org.username) main.append(make('div', 'muted', `Signed in as ${org.username}`));
+
+    const pill = make('span', 'pill ' + (ok ? 'ok' : 'warn'), ok ? 'Ready' : 'Check session');
+    top.append(main, pill);
+    card.append(top);
+
+    if (org.identityWarning) card.append(make('div', 'muted', org.identityWarning));
+    if (!ok) card.append(make('div', 'org-error', org.error || 'Reload this Salesforce tab, then rescan.'));
+
+    const actions = make('div', 'actions');
+    if (ok) {
+      const users = make('button', 'primary', 'Search users');
+      users.type = 'button';
+      users.addEventListener('click', () => loadUsers(org));
+      actions.append(users);
+    } else {
+      const reload = make('button', 'primary', 'Reload tab & rescan');
+      reload.type = 'button';
+      reload.addEventListener('click', async () => {
+        reload.disabled = true; reload.textContent = 'Reloading…';
+        try { await chrome.tabs.reload(org.tabId); } catch (_) {}
+        setTimeout(scan, 3000);
+      });
+      actions.append(reload);
+    }
+    const focus = make('button', 'secondary', 'Open tab');
+    focus.type = 'button';
+    focus.addEventListener('click', async () => {
+      try {
+        await chrome.tabs.update(org.tabId, { active: true });
+        if (org.windowId != null) await chrome.windows.update(org.windowId, { focused: true });
+      } catch (_) {}
+    });
+    actions.append(focus);
+    card.append(actions);
+    $('orgs').append(card);
+  }
+}
+
+/* ---------- Users ---------- */
+const recentKey = org => `sfsm_recent_${org.orgId || org.orgHost}`;
+
+async function loadRecents(org) {
+  try {
+    const data = await chrome.storage.local.get(recentKey(org));
+    state.recentIds = Array.isArray(data[recentKey(org)]) ? data[recentKey(org)] : [];
+  } catch (_) { state.recentIds = []; }
+}
+async function saveRecent(org, userId) {
+  state.recentIds = [userId, ...state.recentIds.filter(id => id !== userId)].slice(0, 4);
+  try { await chrome.storage.local.set({ [recentKey(org)]: state.recentIds }); } catch (_) {}
+}
+
+function applyView() {
+  $('orgs-view').hidden = !(state.tab === 'orgs' && !state.usersOpen);
+  $('users-section').hidden = !(state.tab === 'orgs' && state.usersOpen);
+  $('activity-view').hidden = state.tab !== 'activity';
+  for (const name of ['orgs', 'activity']) {
+    const on = state.tab === name;
+    $(`tab-${name}`).classList.toggle('active', on);
+    $(`tab-${name}`).setAttribute('aria-selected', String(on));
+  }
+}
+function showView(users) { state.usersOpen = users; applyView(); }
+function setTab(name) {
+  state.tab = name;
+  applyView();
+  if (name === 'activity') loadActivity();
+}
+
+async function loadUsers(org) {
+  state.selected = org; state.users = [];
+  showView(true);
+  $('selected-org').textContent = org.orgName || org.orgHost;
+  $('selected-user').textContent = `Signed in as ${org.username || 'unknown user'}`;
+  $('users').replaceChildren(); $('search').value = '';
+  refreshLanding();
+  $('toast').hidden = true;
+  status($('user-status'), 'Loading active users…');
+  try {
+    await loadRecents(org);
+    const result = await chrome.runtime.sendMessage({ type: 'SFSM_QUERY_USERS', apiOrigin: org.apiOrigin });
+    if (!result?.ok) throw new Error(result?.error || 'User query failed.');
+    state.users = result.users || [];
+    status($('user-status'), '');
+    renderUsers();
+    $('search').focus();
+    logEvent({ type: 'users', level: 'info', message: `Loaded ${state.users.length} active users`, org: org.orgName || shortHost(org.orgHost) });
+  } catch (e) {
+    status($('user-status'), e.message, true);
+  }
+}
+
+function matches(user, q) {
+  return `${user.Name} ${user.Username} ${user.Profile?.Name || ''}`.toLowerCase().includes(q);
+}
+
+function userCard(user) {
+  const card = make('article', 'user-card');
+  const avatar = make('div', 'avatar', initials(user.Name));
+  avatar.style.background = `hsl(${hue(user.Username || user.Name)} 45% 42%)`;
+  const info = make('div', 'user-info');
+  info.append(make('div', 'user-name', user.Name));
+  const sub = make('div', 'user-sub', user.Username);
+  sub.title = user.Username;
+  info.append(sub);
+  const chips = make('div', 'user-chips');
+  if (user.Profile?.Name) chips.append(make('span', 'chip', user.Profile.Name));
+  if (user.UserType && user.UserType !== 'Standard') chips.append(make('span', 'chip', user.UserType));
+  if (chips.children.length) info.append(chips);
+
+  const btn = make('button', 'primary', 'Login As');
+  btn.type = 'button';
+  btn.disabled = state.launching != null;
+  btn.addEventListener('click', () => launchProfile(state.selected, user, btn));
+  card.append(avatar, info, btn);
+  return card;
+}
+
+function renderUsers() {
+  const box = $('users');
+  box.replaceChildren();
+  const q = $('search').value.trim().toLowerCase();
+  const list = state.users.filter(u => matches(u, q));
+  if (!list.length) { box.append(make('div', 'empty', 'No matching users.')); return; }
+
+  if (!q) {
+    const recents = state.recentIds.map(id => state.users.find(u => u.Id === id)).filter(Boolean);
+    if (recents.length) {
+      box.append(make('div', 'group-label', 'RECENT'));
+      recents.forEach(u => box.append(userCard(u)));
+    }
+  }
+  const label = make('div', 'group-label');
+  label.append(make('span', null, q ? 'RESULTS' : 'ALL USERS'),
+    make('span', null, q ? `${list.length} of ${state.users.length}` : String(state.users.length)));
+  box.append(label);
+  list.forEach(u => box.append(userCard(u)));
+  if (!q && state.users.length >= 200) {
+    box.append(make('div', 'note', 'Showing the first 200 active users. Use search to narrow down.'));
+  }
+}
+
+async function launchProfile(org, user, btn) {
+  if (state.launching) return;
+  state.launching = user.Id;
+  document.querySelectorAll('.user-card .primary').forEach(b => { b.disabled = true; });
+  btn.textContent = 'Opening…';
+  try {
+    const landing = (!$('same-page-row').hidden && $('same-page').checked) ? await liveLandingPath(org) : null;
+    const result = await chrome.runtime.sendMessage({
+      type: 'SFSM_LAUNCH',
+      payload: {
+        action: 'launch', userId: user.Id, orgId: org.orgId,
+        username: user.Username, userName: user.Name,
+        orgLabel: org.orgName || org.orgHost,
+        orgOrigin: org.origin,
+        landingPath: landing
+      }
+    });
+    if (!result?.ok) throw new Error(result?.error || 'Native host launch failed.');
+    toast(`${user.Name}: ${result.message} Close that window when done.`);
+    if (state.tab === 'activity') loadActivity();
+    await saveRecent(org, user.Id);
+  } catch (e) {
+    toast(e.message, true);
+  } finally {
+    state.launching = null;
+    renderUsers();
+  }
+}
+
+/* ---------- Activity ---------- */
+const dayKey = d => d.toDateString();
+function dayLabel(d) {
+  const today = new Date(), yesterday = new Date(Date.now() - 864e5);
+  if (dayKey(d) === dayKey(today)) return 'Today';
+  if (dayKey(d) === dayKey(yesterday)) return 'Yesterday';
+  return d.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+}
+const TYPE_LABEL = { launch: 'Login As', scan: 'Scan', users: 'Users', 'logout-blocked': 'Logout blocked', error: 'Error', info: 'Info' };
+
+async function loadActivity() {
+  status($('activity-status'), 'Loading activity…');
+  try {
+    const r = await chrome.runtime.sendMessage({ type: 'SFSM_ACTIVITY', limit: 400 });
+    if (!r?.ok) throw new Error(r?.error || 'Could not read the activity log.');
+    activity.entries = r.entries || [];
+    status($('activity-status'), '');
+    renderActivity();
+  } catch (e) {
+    status($('activity-status'), `${e.message} (The log is kept by the native host.)`, true);
+  }
+}
+
+function visibleActivity() {
+  const q = $('activity-search').value.trim().toLowerCase();
+  return activity.entries.filter(e => {
+    if (activity.filter === 'launch' && e.type !== 'launch') return false;
+    if (activity.filter === 'problem' && e.level === 'info') return false;
+    return !q || [e.message, e.org, e.user, e.username, e.detail, e.type].join(' ').toLowerCase().includes(q);
+  });
+}
+
+function renderActivity() {
+  const box = $('activity');
+  box.replaceChildren();
+  const list = visibleActivity();
+  if (!list.length) {
+    box.append(make('div', 'empty', activity.entries.length ? 'Nothing matches this filter.' : 'No activity yet. Logins, scans and problems will show up here.'));
+    return;
+  }
+  let lastDay = '';
+  for (const e of list) {
+    const when = new Date(e.t);
+    const day = dayLabel(when);
+    if (day !== lastDay) { box.append(make('div', 'day', day)); lastDay = day; }
+    const card = make('article', `act-card ${e.level || 'info'}`);
+    card.append(make('div', 'act-dot'));
+    const main = make('div', 'act-main');
+    main.append(make('div', 'act-title', e.message || '(no message)'));
+    const who = [e.org, e.user && e.username ? `${e.user} · ${e.username}` : (e.user || e.username)].filter(Boolean).join(' · ');
+    if (who) main.append(make('div', 'act-sub', who));
+    if (e.detail) main.append(make('div', 'act-detail', e.detail));
+    const meta = make('div', 'act-meta');
+    const time = make('div', 'act-time', when.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }));
+    time.title = when.toLocaleString();
+    meta.append(time, make('span', 'chip', TYPE_LABEL[e.type] || e.type));
+    card.append(main, meta);
+    box.append(card);
+  }
+}
+
+function exportActivity() {
+  const cols = ['t', 'type', 'level', 'message', 'org', 'user', 'username', 'detail'];
+  const csv = value => `"${String(value ?? '').replace(/"/g, '""')}"`;
+  const rows = [cols.join(','), ...visibleActivity().map(e => cols.map(c => csv(e[c])).join(','))];
+  const url = URL.createObjectURL(new Blob([rows.join('\r\n')], { type: 'text/csv' }));
+  const a = document.createElement('a');
+  a.href = url; a.download = `sf-session-activity-${new Date().toISOString().slice(0, 10)}.csv`;
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+
+$('tab-orgs').addEventListener('click', () => setTab('orgs'));
+$('tab-activity').addEventListener('click', () => setTab('activity'));
+$('activity-refresh').addEventListener('click', loadActivity);
+$('activity-export').addEventListener('click', exportActivity);
+$('activity-clear').addEventListener('click', async () => {
+  if (!confirm('Clear the whole activity log? This cannot be undone.')) return;
+  const r = await chrome.runtime.sendMessage({ type: 'SFSM_ACTIVITY_CLEAR' });
+  if (!r?.ok) { status($('activity-status'), r?.error || 'Could not clear the log.', true); return; }
+  loadActivity();
+});
+$('activity-search').addEventListener('input', renderActivity);
+document.querySelectorAll('.filter').forEach(btn => btn.addEventListener('click', () => {
+  activity.filter = btn.dataset.filter;
+  document.querySelectorAll('.filter').forEach(b => b.classList.toggle('active', b === btn));
+  renderActivity();
+}));
+
+chrome.tabs.onActivated.addListener(refreshLanding);
+chrome.tabs.onUpdated.addListener((_id, info) => { if (info.url || info.status === 'complete') refreshLanding(); });
+window.addEventListener('focus', refreshLanding);
+
+$('refresh').addEventListener('click', scan);
+$('back').addEventListener('click', () => { showView(false); $('toast').hidden = true; });
+$('search').addEventListener('input', renderUsers);
+$('search').addEventListener('keydown', event => {
+  if (event.key !== 'Enter') return;
+  const q = $('search').value.trim().toLowerCase();
+  const list = state.users.filter(u => matches(u, q));
+  // Enter launches only when the search is unambiguous.
+  if (q && list.length === 1) {
+    const btn = $('users').querySelector('.user-card .primary');
+    if (btn) btn.click();
+  }
+});
+scan();
