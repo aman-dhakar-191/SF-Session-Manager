@@ -83,6 +83,52 @@ async function refreshLanding() {
 }
 
 /* ---------- Orgs ---------- */
+function activeOrgOrigin(url) {
+  try {
+    const parsed = new URL(url || '');
+    if (parsed.protocol !== 'https:') return null;
+    const host = parsed.hostname.toLowerCase();
+    if (host.endsWith('.lightning.force.com')) {
+      return `https://${host.replace(/\.lightning\.force\.com$/, '.my.salesforce.com')}`;
+    }
+    if (host.endsWith('.my.salesforce-setup.com')) {
+      return `https://${host.replace(/\.my\.salesforce-setup\.com$/, '.my.salesforce.com')}`;
+    }
+    if (host.endsWith('.my.salesforce.com')) return parsed.origin;
+    return null;
+  } catch (_) {
+    return null;
+  }
+}
+
+function compareOrgs(a, b) {
+  return (b.status === 'authenticated') - (a.status === 'authenticated') ||
+    String(a.orgName || a.orgHost).localeCompare(String(b.orgName || b.orgHost));
+}
+
+async function orderOrgsByActiveTab(orgs) {
+  const ordered = [...orgs].sort(compareOrgs);
+  try {
+    const [activeTab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+    const origin = activeOrgOrigin(activeTab?.url);
+    const index = origin ? ordered.findIndex(org =>
+      String(org.apiOrigin || '').toLowerCase() === origin.toLowerCase()) : -1;
+    if (index > 0) ordered.unshift(ordered.splice(index, 1)[0]);
+  } catch (error) {
+    console.error('SFSM active org ordering failed:', error.message);
+  }
+  return ordered;
+}
+
+async function prioritizeActiveOrg() {
+  if (state.tab !== 'orgs' || state.usersOpen || !state.orgs.length) return;
+  const ordered = await orderOrgsByActiveTab(state.orgs);
+  if (ordered.some((org, index) => org !== state.orgs[index])) {
+    state.orgs = ordered;
+    renderOrgs();
+  }
+}
+
 async function scan() {
   const refresh = $('refresh');
   refresh.classList.add('spin');
@@ -91,10 +137,7 @@ async function scan() {
   try {
     const result = await chrome.runtime.sendMessage({ type: 'SFSM_DISCOVER_TABS' });
     if (!Array.isArray(result)) throw new Error(result?.error || 'Could not scan tabs.');
-    // Usable sessions first, then by name.
-    state.orgs = result.sort((a, b) =>
-      (b.status === 'authenticated') - (a.status === 'authenticated') ||
-      String(a.orgName || a.orgHost).localeCompare(String(b.orgName || b.orgHost)));
+    state.orgs = await orderOrgsByActiveTab(result);
     $('org-count').textContent = `${result.filter(o => o.status === 'authenticated').length} of ${result.length} ready`;
     if (!result.length) { status($('status'), 'No Salesforce org tabs found. Open Salesforce in this browser and rescan.'); return; }
     status($('status'), '');
@@ -461,9 +504,20 @@ document.querySelectorAll('.filter').forEach(btn => btn.addEventListener('click'
   renderActivity();
 }));
 
-chrome.tabs.onActivated.addListener(refreshLanding);
-chrome.tabs.onUpdated.addListener((_id, info) => { if (info.url || info.status === 'complete') refreshLanding(); });
-window.addEventListener('focus', refreshLanding);
+chrome.tabs.onActivated.addListener(() => {
+  refreshLanding();
+  prioritizeActiveOrg();
+});
+chrome.tabs.onUpdated.addListener((_id, info) => {
+  if (info.url || info.status === 'complete') {
+    refreshLanding();
+    prioritizeActiveOrg();
+  }
+});
+window.addEventListener('focus', () => {
+  refreshLanding();
+  prioritizeActiveOrg();
+});
 
 $('refresh').addEventListener('click', scan);
 $('back').addEventListener('click', () => { showView(false); $('toast').hidden = true; });
