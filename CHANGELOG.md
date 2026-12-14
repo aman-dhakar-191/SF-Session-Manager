@@ -2,7 +2,7 @@
 
 Newest first. Versions before 3.4.2 have no notes.
 
-## Unreleased
+## 4.1.0
 
 - Experience Cloud: external users have a Site button that logs in to their Experience Cloud site as them, in their own window, the same as "Log in to Experience as User" on the Contact. If they belong to several sites, you pick one.
 - Personas: click the star next to a user to save them as a persona such as "Sales Rep". In any org, click the persona above the user list to find the matching user (same username without the sandbox suffix first, then profile and role).
