@@ -291,9 +291,13 @@ function windowInfoFrom(url) {
     const pick = (key, max) => String(h.get(key) || '').slice(0, max);
     const env = pick('env', 20);
     const key = pick('key', 24);
+    const host = pick('host', 200);
+    const su = pick('su', 2200);
     const info = {
       org: pick('org', 90), user: pick('user', 90), username: pick('username', 254),
-      env: WINDOW_ENVS.has(env) ? env : '', key: /^[a-f0-9]{24}$/.test(key) ? key : ''
+      env: WINDOW_ENVS.has(env) ? env : '', key: /^[a-f0-9]{24}$/.test(key) ? key : '',
+      host: /^https:\/\/[a-z0-9-]+(\.[a-z0-9-]+)*\.(salesforce|force)\.com$/i.test(host) ? host : '',
+      su: /^\/servlet\/servlet\.su\?oid=[A-Za-z0-9]{15,18}&suorgadminid=005[A-Za-z0-9]{12,15}&/.test(su) ? su : ''
     };
     return info.org || info.user ? info : null;
   } catch (_) { return null; }
@@ -303,7 +307,15 @@ async function armLogoutGuardIfSignInTab(tab) {
     const url = tab.url || tab.pendingUrl || '';
     if (!SIGNIN_PAGE.test(url)) return;
     const info = windowInfoFrom(url);
-    if (info) await chrome.storage.local.set({ sfsmWindow: info });
+    if (info) {
+      // Start (or keep) the Login As watch for this launch: login-as-helper.js
+      // counts page loads after it to spot a failed or looping Login As.
+      const launch = url.split('#')[0];
+      const { sfsmSu } = await chrome.storage.local.get('sfsmSu');
+      const next = { sfsmWindow: info };
+      if (sfsmSu?.launch !== launch) next.sfsmSu = { launch, at: Date.now(), loads: 0, retried: false };
+      await chrome.storage.local.set(next);
+    }
     const { sfsmIsolated } = await chrome.storage.local.get('sfsmIsolated');
     if (sfsmIsolated) return;
     await chrome.storage.local.set({ sfsmIsolated: true });

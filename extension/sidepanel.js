@@ -19,9 +19,19 @@ function make(tag, cls, text) {
 function status(el, message, error = false) { el.textContent = message; el.classList.toggle('error', error); }
 
 let toastTimer;
+// Plain-language versions of errors the browser reports about the local helper.
+function friendlyError(message) {
+  const m = String(message || '');
+  if (/native messaging host not found/i.test(m)) return 'The local helper isn\'t set up for this extension. Run setup.ps1 again with the extension ID shown in edge://extensions, then restart Edge.';
+  if (/forbidden/i.test(m) && /native/i.test(m)) return 'The local helper doesn\'t allow this extension ID. Run setup.ps1 again with the ID shown in edge://extensions, then restart Edge.';
+  if (/native host has exited|error when communicating with the native messaging host/i.test(m)) return 'The local helper stopped unexpectedly. Check that Node.js is installed (node --version in PowerShell), then try again. Details are in host.log.';
+  if (/session (has )?expired|invalid_session_id/i.test(m)) return 'Your Salesforce session for this org has ended. Sign in again in your admin tab, then click Reload tab & rescan.';
+  return m;
+}
+
 function toast(message, error = false) {
   const t = $('toast');
-  t.textContent = message; t.hidden = false; t.classList.toggle('error', error);
+  t.textContent = error ? friendlyError(message) : message; t.hidden = false; t.classList.toggle('error', error);
   clearTimeout(toastTimer);
   if (!error) toastTimer = setTimeout(() => { t.hidden = true; }, 6000);
 }

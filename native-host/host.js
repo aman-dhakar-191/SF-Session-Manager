@@ -281,7 +281,11 @@ function launch(message) {
     // The fragment never leaves the browser; the extension in the new profile
     // reads it for the window banner.
     startUrl = pathToFileURL(signInFile).href + '#' +
-      new URLSearchParams({ org: orgLabel, user: userName, username, env, key }).toString();
+      new URLSearchParams({
+        org: orgLabel, user: userName, username, env, key,
+        // Lets the window retry Salesforce's Login As if it fails or loops.
+        host: orgOrigin, su: retUrl.pathname + retUrl.search
+      }).toString();
     landingUsed = landing;
     const cleaner = spawn(process.execPath,
       ['-e', "setTimeout(()=>{try{require('fs').rmSync(process.argv[1],{force:true})}catch(e){}},20000)", signInFile],
