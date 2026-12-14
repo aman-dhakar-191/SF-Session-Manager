@@ -1,0 +1,35 @@
+name: Check
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  syntax:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Check JavaScript syntax
+        run: |
+          for f in extension/*.js native-host/*.js; do
+            node --check "$f"
+          done
+      - name: Check the extension manifest
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            const m = JSON.parse(fs.readFileSync("extension/manifest.json", "utf8"));
+            const files = [m.background.service_worker, m.side_panel.default_path,
+              ...m.content_scripts.flatMap(c => c.js),
+              ...m.web_accessible_resources.flatMap(w => w.resources)];
+            const missing = files.filter(f => !fs.existsSync("extension/" + f));
+            if (missing.length) { console.error("Missing files:", missing.join(", ")); process.exit(1); }
+            console.log("Manifest OK:", files.length, "files present");
+          '

@@ -33,6 +33,14 @@ function envLabel(host) {
   if (h.includes('.develop.') || h.includes('.trailblaze.')) return 'Developer';
   return null;
 }
+// Environment shown on the Login As window banner.
+function orgEnv(org) {
+  const label = envLabel(org.orgHost);
+  if (label === 'Scratch org') return 'scratch';
+  if (org.isSandbox || label === 'Sandbox') return 'sandbox';
+  if (label === 'Developer' || /developer/i.test(org.orgType || '')) return 'developer';
+  return org.isSandbox === false ? 'production' : '';
+}
 const shortHost = host => String(host || '').replace(/\.my\.salesforce\.com$/i, '');
 function initials(name) {
   const parts = String(name || '?').trim().split(/\s+/);
@@ -369,6 +377,7 @@ async function launchProfile(org, user, btn) {
         username: user.Username, userName: user.Name,
         orgLabel: org.orgName || org.orgHost,
         orgOrigin: org.origin,
+        env: orgEnv(org),
         landingPath: landing
       }
     });

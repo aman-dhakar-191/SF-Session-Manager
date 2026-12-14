@@ -4,6 +4,10 @@ Newest first. Versions before 3.4.2 have no notes.
 
 ## Unreleased
 
+- Login As windows now show a coloured frame and a label with the environment, org and user (red and "PRODUCTION" for production), and the window title starts with the user's name, so windows are easy to tell apart.
+
+## 4.0.3
+
 - Searching the user list now also searches Salesforce, so orgs with more than 200 active users can find everyone.
 - Removed the old launch page path (`launch.html`, `launch.js`, `launch-redirect.js`, the `/sfsm-launch` redirect and the native host's `handoff` action), unused since 3.5.1, plus the unreferenced `salesforce-bridge.js` and `title.js`. Because the content-script list changed, the next Login As for each user opens a fresh isolated profile once.
 - `setup.ps1` now finds Edge in `Program Files (x86)`, picks the browser itself when only one is installed, and explains a missing Node.js.

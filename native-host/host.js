@@ -125,6 +125,7 @@ function launch(message) {
   const username = String(message.username || '').slice(0, 254);
   const userName = cleanLabel(message.userName, username || 'Salesforce User');
   const orgLabel = cleanLabel(message.orgLabel, new URL(orgOrigin).hostname);
+  const env = ['production', 'sandbox', 'developer', 'scratch'].includes(message.env) ? message.env : '';
 
   // The key includes a fingerprint of the extension's permissions: Edge disables
   // an unpacked extension in an existing profile when its permissions grow, and
@@ -138,7 +139,7 @@ function launch(message) {
   fs.mkdirSync(profileDir, { recursive: true });
 
   fs.writeFileSync(path.join(profileDir, 'sf-session-manager.json'), JSON.stringify({
-    profileKey: key, orgId, userId, username, userName, orgLabel, orgOrigin,
+    profileKey: key, orgId, userId, username, userName, orgLabel, orgOrigin, env,
     updatedAt: new Date().toISOString()
   }, null, 2), 'utf8');
 
@@ -212,7 +213,10 @@ function launch(message) {
 })();
 </script>
 </body></html>`, { encoding: 'utf8', mode: 0o600 });
-    startUrl = pathToFileURL(signInFile).href;
+    // The fragment never leaves the browser; the extension in the new profile
+    // reads it for the window banner.
+    startUrl = pathToFileURL(signInFile).href + '#' +
+      new URLSearchParams({ org: orgLabel, user: userName, username, env }).toString();
     landingUsed = landing;
     const cleaner = spawn(process.execPath,
       ['-e', "setTimeout(()=>{try{require('fs').rmSync(process.argv[1],{force:true})}catch(e){}},20000)", signInFile],
