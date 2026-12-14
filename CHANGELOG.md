@@ -4,6 +4,7 @@ Newest first. Versions before 3.4.2 have no notes.
 
 ## Unreleased
 
+- Side by side: pick 2 to 4 users and open them at once, tiled across the screen, on the page you're on. Handy for checking how one record looks to different users.
 - Record access: when your admin tab is on a record, each user has a Record access button that says whether they can read, edit or delete it and why (ownership, View All or Modify All, the org-wide default, a sharing rule, a manual share, a team or a group).
 - Compare two users: click Compare on one user and then on another to see where their access differs: permission sets, system permissions, object access and field access, with Copy as CSV. It only reads permission settings.
 - When Salesforce refuses Login As (for example "Insufficient Privileges" or a frozen user), the new window says why in plain words and offers Try again. If Salesforce keeps reloading instead of finishing Login As, the window retries once by itself before explaining. Errors about the local helper in the side panel now say what to do.

@@ -191,6 +191,12 @@ function launch(message) {
   const userName = cleanLabel(message.userName, username || 'Salesforce User');
   const orgLabel = cleanLabel(message.orgLabel, new URL(orgOrigin).hostname);
   const env = ['production', 'sandbox', 'developer', 'scratch'].includes(message.env) ? message.env : '';
+  // Optional window placement, used to tile several users side by side.
+  const place = message.window || null;
+  const inRange = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
+  const windowArgs = place && inRange(place.x, -20000, 20000) && inRange(place.y, -20000, 20000) &&
+    inRange(place.w, 300, 10000) && inRange(place.h, 200, 10000)
+    ? [`--window-position=${place.x},${place.y}`, `--window-size=${place.w},${place.h}`] : [];
 
   // The key includes a fingerprint of the extension's permissions: Edge disables
   // an unpacked extension in an existing profile when its permissions grow, and
@@ -301,6 +307,7 @@ function launch(message) {
     '--no-first-run',
     '--no-default-browser-check',
     '--new-window',
+    ...windowArgs,
     startUrl
   ];
 

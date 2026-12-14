@@ -325,6 +325,7 @@ function setTab(name) {
 async function loadUsers(org) {
   state.selected = org; state.users = []; state.truncated = false; state.remote = null; state.facets = null;
   state.compareA = null; state.compareOpen = false; renderComparePick();
+  state.multi = null; renderMultiBar();
   ['filter-profile', 'filter-role', 'filter-type'].forEach(id => { $(id).value = ''; });
   showView(true);
   $('selected-org').textContent = org.orgName || org.orgHost;
@@ -443,6 +444,18 @@ function searchOrgUsers() {
 
 function userCard(user) {
   const card = make('article', 'user-card');
+  if (state.multi) {
+    const box = make('input', 'multi-check');
+    box.type = 'checkbox';
+    box.checked = state.multi.has(user.Id);
+    box.setAttribute('aria-label', `Pick ${user.Name}`);
+    box.disabled = !box.checked && state.multi.size >= MULTI_MAX;
+    box.addEventListener('change', () => {
+      if (box.checked) state.multi.set(user.Id, user); else state.multi.delete(user.Id);
+      renderMultiBar(); renderUsers();
+    });
+    card.append(box);
+  }
   const avatar = make('div', 'avatar', initials(user.Name));
   avatar.style.background = `hsl(${hue(user.Username || user.Name)} 45% 42%)`;
   const info = make('div', 'user-info');
@@ -508,6 +521,65 @@ function renderUsers() {
   } else if (narrowed && state.remote?.key === searchKey(q, f) && state.remote.truncated) {
     box.append(make('div', 'note', 'More users match. Type more of the name or add a filter to narrow it down.'));
   }
+}
+
+/* ---------- Side by side ---------- */
+const MULTI_MAX = 4;
+function renderMultiBar() {
+  $('multi-bar').hidden = !state.multi;
+  $('multi-toggle').hidden = !!state.multi;
+  if (!state.multi) return;
+  const n = state.multi.size;
+  $('multi-count').textContent = n ? `${n} picked${n >= MULTI_MAX ? ' (the most)' : ''}.` : `Pick 2 to ${MULTI_MAX} users.`;
+  $('multi-open').disabled = n < 2 || state.launching != null;
+}
+
+// Screen tiles: 2 side by side, 3 in a row, 4 in a 2 x 2 grid.
+function tiles(count) {
+  const s = window.screen || {};
+  const left = Number.isInteger(s.availLeft) ? s.availLeft : 0;
+  const top = Number.isInteger(s.availTop) ? s.availTop : 0;
+  const width = Math.max(800, Math.round(s.availWidth || 1600));
+  const height = Math.max(600, Math.round(s.availHeight || 900));
+  const cols = count === 4 ? 2 : count;
+  const rows = count === 4 ? 2 : 1;
+  const w = Math.floor(width / cols), h = Math.floor(height / rows);
+  return Array.from({ length: count }, (_, i) => ({ x: left + (i % cols) * w, y: top + Math.floor(i / cols) * h, w, h }));
+}
+
+async function openSideBySide() {
+  const org = state.selected;
+  const users = [...state.multi.values()];
+  if (users.length < 2 || state.launching) return;
+  state.launching = 'multi';
+  renderMultiBar();
+  const landing = (!$('same-page-row').hidden && $('same-page').checked) ? await liveLandingPath(org) : null;
+  const places = tiles(users.length);
+  const failed = [];
+  for (let i = 0; i < users.length; i++) {
+    const user = users[i];
+    $('multi-count').textContent = `Opening ${i + 1} of ${users.length}…`;
+    try {
+      const result = await chrome.runtime.sendMessage({
+        type: 'SFSM_LAUNCH',
+        payload: {
+          action: 'launch', userId: user.Id, orgId: org.orgId,
+          username: user.Username, userName: user.Name,
+          orgLabel: org.orgName || org.orgHost, orgOrigin: org.origin,
+          env: orgEnv(org), landingPath: landing, window: places[i]
+        }
+      });
+      if (!result?.ok) throw new Error(result?.error || 'Native host launch failed.');
+      await saveRecent(org, user.Id);
+    } catch (e) {
+      failed.push(`${user.Name}: ${friendlyError(e.message)}`);
+    }
+  }
+  state.launching = null;
+  state.multi = null;
+  renderMultiBar(); renderUsers();
+  if (failed.length) toast(failed.join(' '), true);
+  else toast(`Opened ${users.length} users side by side${landing ? ' on the same page' : ''}. A user whose window was already open keeps its old size and place.`);
 }
 
 /* ---------- Compare two users ---------- */
@@ -870,6 +942,9 @@ window.addEventListener('focus', () => {
 $('refresh').addEventListener('click', scan);
 $('back').addEventListener('click', () => { showView(false); $('toast').hidden = true; });
 $('compare-back').addEventListener('click', () => { state.compareOpen = false; applyView(); });
+$('multi-toggle').addEventListener('click', () => { state.multi = new Map(); renderMultiBar(); renderUsers(); });
+$('multi-cancel').addEventListener('click', () => { state.multi = null; renderMultiBar(); renderUsers(); });
+$('multi-open').addEventListener('click', openSideBySide);
 $('search').addEventListener('input', () => { renderUsers(); searchOrgUsers(); });
 ['filter-profile', 'filter-role', 'filter-type', 'filter-hide-int'].forEach(id =>
   $(id).addEventListener('change', () => {
