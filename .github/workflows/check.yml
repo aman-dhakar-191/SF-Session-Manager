@@ -9,27 +9,49 @@ permissions:
   contents: read
 
 jobs:
-  syntax:
+  check:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 20
+
+      - name: Validate the extension manifest
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            const m = JSON.parse(fs.readFileSync("extension/manifest.json", "utf8"));
+            if (m.manifest_version !== 3) throw new Error("manifest_version must be 3");
+            if (!/^\d+\.\d+\.\d+$/.test(m.version)) throw new Error("version must be x.y.z");
+            const files = [m.background.service_worker, m.side_panel.default_path,
+              ...m.content_scripts.flatMap(c => c.js),
+              ...m.web_accessible_resources.flatMap(w => w.resources)];
+            const missing = files.filter(f => !fs.existsSync("extension/" + f));
+            if (missing.length) throw new Error("Missing files: " + missing.join(", "));
+            console.log("Manifest OK:", files.length, "files present");
+          '
+
       - name: Check JavaScript syntax
         run: |
           for f in extension/*.js native-host/*.js; do
             node --check "$f"
           done
-      - name: Check the extension manifest
+
+      - name: Lint
         run: |
-          node -e '
-            const fs = require("node:fs");
-            const m = JSON.parse(fs.readFileSync("extension/manifest.json", "utf8"));
-            const files = [m.background.service_worker, m.side_panel.default_path,
-              ...m.content_scripts.flatMap(c => c.js),
-              ...m.web_accessible_resources.flatMap(w => w.resources)];
-            const missing = files.filter(f => !fs.existsSync("extension/" + f));
-            if (missing.length) { console.error("Missing files:", missing.join(", ")); process.exit(1); }
-            console.log("Manifest OK:", files.length, "files present");
-          '
+          npm install --no-save --no-package-lock eslint@9 @eslint/js@9 globals@15
+          npx eslint .
+
+      - name: Build the release ZIP
+        run: |
+          git archive --format=zip --output=SF-Session-Manager-check.zip \
+            HEAD README.md setup.ps1 extension native-host/host.js native-host/run-host.cmd
+          unzip -l SF-Session-Manager-check.zip | grep -q "extension/manifest.json"
+          unzip -l SF-Session-Manager-check.zip | tail -1
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SF-Session-Manager-check
+          path: SF-Session-Manager-check.zip
+          retention-days: 7

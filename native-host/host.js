@@ -85,6 +85,7 @@ function writeMessage(payload) {
 
 function cleanLabel(value, fallback) {
   return String(value || fallback)
+    // eslint-disable-next-line no-control-regex -- strips control characters from labels
     .replace(/[<>:"/\\|?*\x00-\x1F]/g, ' ')
     .replace(/\s+/g, ' ').trim().slice(0, 90) || fallback;
 }
@@ -158,7 +159,7 @@ function launch(message) {
   let startUrl = loginAsUrl;
   let handoffUsed = false;
   let landingUsed = null;
-  if (/^[A-Za-z0-9!._\-]{20,512}$/.test(sid)) {
+  if (/^[A-Za-z0-9!._-]{20,512}$/.test(sid)) {
     // Optional landing page (same page the admin was on). Must be a plain
     // relative path on this org; anything else falls back to the home page.
     let landing = '/lightning/page/home';
