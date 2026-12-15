@@ -443,6 +443,23 @@ function searchOrgUsers() {
   }, 350);
 }
 
+// Role, email and manager on each card. A missing value says so plainly,
+// so an empty line never looks like the panel failed to load it.
+function userFacts(user) {
+  const facts = make('dl', 'user-facts');
+  const rows = [
+    ['Role', user.UserRole?.Name, 'No role'],
+    ['Email', user.Email, 'No email'],
+    ['Manager', user.Manager?.Name, 'No manager']
+  ];
+  for (const [label, value, empty] of rows) {
+    const dd = make('dd', value ? '' : 'empty', value || empty);
+    if (value) dd.title = value;
+    facts.append(make('dt', '', label), dd);
+  }
+  return facts;
+}
+
 function userCard(user) {
   const card = make('article', 'user-card');
   if (state.multi) {
@@ -474,9 +491,20 @@ function userCard(user) {
   sub.title = user.Username;
   info.append(sub);
   const chips = make('div', 'user-chips');
-  if (user.Profile?.Name) chips.append(make('span', 'chip', user.Profile.Name));
+  if (user.Profile?.Name) {
+    const id = user.Profile.Id;
+    const chip = make(PROFILE_ID.test(id || '') ? 'button' : 'span', 'chip', user.Profile.Name);
+    if (chip.tagName === 'BUTTON') {
+      chip.type = 'button';
+      chip.classList.add('chip-link');
+      chip.title = `Open the ${user.Profile.Name} profile in Setup`;
+      chip.addEventListener('click', () => openInSetup(state.selected, `/lightning/setup/EnhancedProfiles/page?address=${encodeURIComponent(`/${id}`)}`));
+    }
+    chips.append(chip);
+  }
   if (user.UserType && user.UserType !== 'Standard') chips.append(make('span', 'chip', user.UserType));
   if (chips.children.length) info.append(chips);
+  info.append(userFacts(user));
 
   const btn = make('button', 'primary', 'Login As');
   btn.type = 'button';
@@ -487,8 +515,13 @@ function userCard(user) {
   cmp.type = 'button';
   cmp.title = state.compareA ? `Compare ${state.compareA.Name} with ${user.Name}` : `Compare ${user.Name}'s access with another user`;
   cmp.addEventListener('click', () => pickForCompare(user));
+  const details = make('button', 'link-btn', 'Details');
+  details.type = 'button';
+  details.hidden = !USER_ID.test(user.Id || '');
+  details.title = `Open ${user.Name}'s user record in Setup`;
+  details.addEventListener('click', () => openInSetup(state.selected, `/lightning/setup/ManageUsers/page?address=${encodeURIComponent(`/${user.Id}?noredirect=1&isUserEntityOverride=1`)}`));
   const more = make('div', 'user-more');
-  more.append(cmp);
+  more.append(details, cmp);
   if (isSiteUser(user)) {
     const site = make('button', 'link-btn', 'Site login');
     site.type = 'button';
@@ -507,6 +540,33 @@ function userCard(user) {
   if (state.multi) card.classList.add('picking');
   card.append(avatar, info, btn, more);
   return card;
+}
+
+/* ---------- Open a Setup page in the admin's own window ---------- */
+const PROFILE_ID = /^00e[A-Za-z0-9]{12}(?:[A-Za-z0-9]{3})?$/;
+const USER_ID = /^005[A-Za-z0-9]{12}(?:[A-Za-z0-9]{3})?$/;
+const SF_HOST = /^[a-z0-9.-]+\.(?:salesforce|force|salesforce-setup)\.com$/i;
+function setupOrigin(org) {
+  // Prefer the host the admin tab is on (lightning.force.com), else the API host.
+  for (const u of [org?.url, org?.origin, org?.apiOrigin]) {
+    try {
+      const url = new URL(u);
+      if (url.protocol === 'https:' && SF_HOST.test(url.hostname)) return url.origin;
+    } catch (_) {}
+  }
+  return null;
+}
+async function openInSetup(org, path) {
+  const origin = setupOrigin(org);
+  if (!origin || !path.startsWith('/lightning/setup/')) { toast('Could not find this org\'s address.', true); return; }
+  const url = origin + path;
+  try {
+    let tab = null;
+    if (org.tabId != null) { try { tab = await chrome.tabs.get(org.tabId); } catch (_) {} }
+    await chrome.tabs.create(tab ? { url, windowId: tab.windowId, index: tab.index + 1, openerTabId: tab.id } : { url });
+  } catch (e) {
+    toast(friendlyError(e.message || String(e)), true);
+  }
 }
 
 function renderUsers() {
