@@ -8,54 +8,60 @@
 </head>
 <body>
 <header class="top">
-  <div class="mark">SF</div>
-  <div class="brand"><h1>Session Manager</h1><p>Login As in isolated profiles</p></div>
-  <button id="refresh" class="icon" title="Rescan Salesforce tabs" aria-label="Rescan Salesforce tabs">↻</button>
+  <div class="mark" aria-hidden="true">SF</div>
+  <h1 title="Login As in isolated browser profiles">Session Manager</h1>
+  <button id="refresh" class="icon-btn" type="button" title="Rescan Salesforce tabs" aria-label="Rescan Salesforce tabs">↻</button>
 </header>
 
-<nav class="tabs" role="tablist">
+<nav class="tabs" role="tablist" aria-label="Sections">
   <button id="tab-orgs" class="tab active" role="tab" aria-selected="true" type="button">Orgs</button>
   <button id="tab-activity" class="tab" role="tab" aria-selected="false" type="button">Activity</button>
-  <button id="tab-releases" class="tab" role="tab" aria-selected="false" type="button">Release notes</button>
+  <button id="tab-releases" class="tab" role="tab" aria-selected="false" type="button">Updates</button>
+  <button id="tab-settings" class="tab" role="tab" aria-selected="false" type="button">Settings</button>
 </nav>
 
 <main>
   <section id="orgs-view">
-    <div class="section-head"><span>SALESFORCE ORGS</span><span id="org-count"></span></div>
+    <div id="tip" class="tip" hidden>
+      <p>Each user opens in a separate window. When you're done, close that window. Don't click Log Out there, because it would sign you out here too.</p>
+      <button id="tip-close" class="ghost small" type="button">Got it</button>
+    </div>
+    <div class="section-head"><span>Salesforce orgs</span><span id="org-count"></span></div>
     <div id="reconnects" class="stack"></div>
-    <div id="status" class="status" role="status">Scanning Salesforce tabs…</div>
-    <div id="orgs" class="stack"></div>
-    <label class="setting" title="Shows each field's API name next to its label on Salesforce record pages in this browser. Login As windows always have it.">
-      <input type="checkbox" id="fields-admin" class="fields-toggle"> Field details on record pages
-    </label>
+    <div id="status" class="status" role="status">Looking for Salesforce tabs…</div>
+    <div id="orgs" class="list"></div>
   </section>
 
   <section id="users-section" hidden>
-    <button id="back" class="text-button" type="button">← All orgs</button>
-    <div class="selected-head head-row">
+    <div class="view-head">
+      <button id="back" class="back-btn" type="button" aria-label="Back to all orgs" title="All orgs">‹</button>
       <div class="head-text">
         <h2 id="selected-org"></h2>
         <div id="selected-user" class="muted"></div>
       </div>
       <button id="multi-toggle" class="secondary small" type="button" title="Open 2 to 4 users at once, tiled across the screen">Side by side</button>
     </div>
-    <div class="muted small-note intro-note">Each user opens in their own window. This tab stays signed in as you, so there's no logging back in afterwards.</div>
     <div id="multi-bar" class="pick-bar" hidden>
       <span id="multi-count">Pick 2 to 4 users.</span>
-      <span class="pick-actions"><button id="multi-cancel" class="text-button" type="button">Cancel</button>
+      <span class="pick-actions"><button id="multi-cancel" class="ghost small" type="button">Cancel</button>
       <button id="multi-open" class="primary small" type="button" disabled>Open side by side</button></span>
     </div>
-    <label class="same-page fields-row">
-      <input type="checkbox" class="fields-toggle">
-      <span><span class="same-title">Field details on record pages</span><span class="muted">Shows each field's API name next to its label on record pages. Click a name for its details.</span></span>
-    </label>
-    <label class="same-page" id="same-page-row" hidden>
-      <input type="checkbox" id="same-page" checked>
-      <span><span class="same-title">Open the page I'm on</span><span id="same-path" class="muted mono"></span></span>
-    </label>
+    <div class="options">
+      <label class="switch-row" id="same-page-row" hidden>
+        <input type="checkbox" id="same-page" role="switch" checked>
+        <span class="switch-text"><span class="switch-title">Open the page I'm on</span><span id="same-path" class="muted mono"></span></span>
+      </label>
+      <label class="switch-row fields-row">
+        <input type="checkbox" class="fields-toggle" role="switch">
+        <span class="switch-text"><span class="switch-title">Show field API names on record pages</span><span class="muted">Click a name for its type, help text and access.</span></span>
+      </label>
+    </div>
     <div class="search-wrap">
-      <div class="search"><span aria-hidden="true">⌕</span><input id="search" type="search" placeholder="Search name, username or profile" autocomplete="off"></div>
-      <div class="user-filters" role="group" aria-label="Filter users">
+      <div class="search-row">
+        <div class="search"><span aria-hidden="true">⌕</span><input id="search" type="search" placeholder="Search name, username or profile" autocomplete="off" aria-label="Search users"></div>
+        <button id="filters-toggle" class="secondary small filter-btn" type="button" aria-expanded="false" aria-controls="user-filters">Filters<span id="filters-count" class="count" hidden></span></button>
+      </div>
+      <div id="user-filters" class="user-filters" role="group" aria-label="Filter users" hidden>
         <select id="filter-profile" aria-label="Profile"><option value="">All profiles</option></select>
         <select id="filter-role" aria-label="Role"><option value="">All roles</option></select>
         <select id="filter-type" aria-label="User type">
@@ -69,12 +75,14 @@
     <div id="personas" class="personas" hidden></div>
     <div id="compare-pick" class="compare-pick" hidden></div>
     <div id="user-status" class="status" role="status"></div>
-    <div id="users" class="stack"></div>
+    <div id="users" class="list"></div>
   </section>
 
   <section id="compare-section" hidden>
-    <button id="compare-back" class="text-button" type="button">← Users</button>
-    <div class="selected-head"><h2 id="compare-title">Compare access</h2><div id="compare-sub" class="muted small-note"></div></div>
+    <div class="view-head">
+      <button id="compare-back" class="back-btn" type="button" aria-label="Back to users" title="Users">‹</button>
+      <div class="head-text"><h2 id="compare-title">Compare access</h2><div id="compare-sub" class="muted"></div></div>
+    </div>
     <div id="compare-status" class="status" role="status"></div>
     <div id="compare-body" class="stack"></div>
   </section>
@@ -87,22 +95,22 @@
         <button class="filter" data-filter="problem" type="button">Problems</button>
       </div>
       <div class="tool-buttons">
-        <button id="activity-refresh" class="secondary small" type="button">Refresh</button>
-        <button id="activity-export" class="secondary small" type="button">Export</button>
-        <button id="activity-clear" class="secondary small" type="button">Clear</button>
+        <button id="activity-refresh" class="ghost small" type="button">Refresh</button>
+        <button id="activity-export" class="ghost small" type="button">Export</button>
+        <button id="activity-clear" class="ghost small" type="button">Clear</button>
       </div>
     </div>
     <div class="search-wrap flat">
-      <div class="search"><span aria-hidden="true">⌕</span><input id="activity-search" type="search" placeholder="Search activity" autocomplete="off"></div>
+      <div class="search"><span aria-hidden="true">⌕</span><input id="activity-search" type="search" placeholder="Search activity" autocomplete="off" aria-label="Search activity"></div>
     </div>
     <div id="activity-status" class="status" role="status"></div>
-    <div id="activity" class="stack"></div>
+    <div id="activity" class="list"></div>
   </section>
 
   <section id="releases-view" hidden>
-    <div class="section-head"><span>LATEST RELEASE</span></div>
-    <div id="release-status" class="status" role="status">Open this tab to check GitHub for updates.</div>
-    <article id="release-card" class="release-card" hidden>
+    <div class="section-head"><span>Latest release</span></div>
+    <div id="release-status" class="status" role="status">Checking GitHub for updates…</div>
+    <article id="release-card" class="card" hidden>
       <div class="release-heading">
         <h2 id="release-version"></h2>
         <span id="release-date" class="muted"></span>
@@ -110,15 +118,29 @@
       <div id="release-update" class="release-update" hidden></div>
       <pre id="release-notes" class="release-notes"></pre>
       <div class="release-actions">
-        <button id="release-check" class="secondary small" type="button">Check again</button>
-        <button id="release-open" class="primary" type="button">View release on GitHub</button>
+        <button id="release-check" class="ghost small" type="button">Check again</button>
+        <button id="release-open" class="primary small" type="button">Open on GitHub</button>
       </div>
     </article>
+  </section>
+
+  <section id="settings-view" hidden>
+    <div class="section-head"><span>Record pages</span></div>
+    <div class="card">
+      <label class="switch-row plain">
+        <input type="checkbox" id="fields-admin" class="fields-toggle" role="switch">
+        <span class="switch-text"><span class="switch-title">Show field API names on record pages</span><span class="muted">Puts each field's API name next to its label in this browser. Click a name for its type, help text, picklist values and who can edit it. Login As windows always show them.</span></span>
+      </label>
+    </div>
+    <div class="section-head"><span>How it works</span></div>
+    <div class="card how">
+      <p>Login As opens the user in a separate browser profile, so your own tab stays signed in as you.</p>
+      <p>When you're done, close that window. Don't click Log Out there, because it shares your admin session and would sign you out here too.</p>
+    </div>
   </section>
 </main>
 
 <div id="toast" class="toast" hidden role="status"></div>
-<footer><span class="dot"></span><span>Opens the user in a separate browser profile. When you're done, close that window. Don't use Log Out: it shares your admin session and would log you out here too.</span></footer>
 <script src="sidepanel.js"></script>
 </body>
 </html>
