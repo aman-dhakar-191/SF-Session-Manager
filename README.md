@@ -115,3 +115,7 @@ Remove-Item "HKCU:\Software\Google\Chrome\NativeMessagingHosts\com.sf_session_ma
 ## Publishing a release (maintainer)
 
 On GitHub, open **Actions → Create release → Run workflow**, select `main`, and choose `patch`, `minor` or `major`. The workflow bumps the version in `extension/manifest.json` and this README's title, commits and tags it, and attaches the ZIP to a new release. Add notes to [CHANGELOG.md](CHANGELOG.md) before you run it.
+
+## Privacy
+
+SF Session Manager has no server and sends nothing to the developer. Read the [privacy policy](PRIVACY.md).
