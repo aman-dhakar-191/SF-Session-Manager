@@ -349,110 +349,356 @@ const SHARING_LABEL = {
   FullAccess: 'Public Full Access', ControlledByParent: 'Controlled by Parent', ControlledByCampaign: 'Controlled by Campaign',
   ControlledByLeadOrContact: 'Controlled by Lead or Contact'
 };
+// What each share row cause means, and which group of checks it belongs to.
 const ROW_CAUSE = {
-  Owner: 'as the owner', Manual: 'by a manual share', Rule: 'by a sharing rule', Team: 'through the account or opportunity team',
-  ImplicitChild: 'through access to the parent account', ImplicitParent: 'through access to a child record',
-  Territory: 'through a territory', TerritoryRule: 'through a territory rule', RelatedPortalUser: 'as a related portal user'
+  Owner: ['owner', 'as the owner'], Manual: ['manual', 'by a manual share'], Rule: ['rule', 'by a sharing rule'],
+  GuestRule: ['rule', 'by a guest user sharing rule'], Team: ['team', 'through the account or opportunity team'],
+  Territory: ['territory', 'through a territory'], TerritoryRule: ['territory', 'through a territory rule'],
+  TerritoryManual: ['territory', 'through a manual territory assignment'],
+  ImplicitChild: ['implicit', 'through access to the parent account'], ImplicitParent: ['implicit', 'through access to a child record'],
+  ImplicitPerson: ['implicit', 'through the person account'], RelatedPortalUser: ['implicit', 'as a related portal user']
 };
+const SHARE_GROUPS = [
+  ['rule', 'Sharing rules'], ['manual', 'Manual shares'], ['team', 'Account and opportunity teams'],
+  ['territory', 'Territories'], ['implicit', 'Implicit sharing'], ['other', 'Other sharing']
+];
+// Standard objects whose sharing can be "Controlled by Parent", and the field
+// that points at the parent. Custom detail objects are found from describe.
+const PARENT_FIELD = {
+  Contact: 'AccountId', Order: 'AccountId', Asset: 'AccountId', Quote: 'OpportunityId', QuoteLineItem: 'QuoteId',
+  OpportunityLineItem: 'OpportunityId', OrderItem: 'OrderId', ContractLineItem: 'ServiceContractId'
+};
+// Records an account's sharing also opens up, and the AccountShare field for each.
+const ACCOUNT_CHILD_LEVEL = { Opportunity: 'OpportunityAccessLevel', Case: 'CaseAccessLevel', Contact: 'ContactAccessLevel' };
+const LEVEL_TEXT = { Read: 'Read only', Edit: 'Read/Write', All: 'Full access', None: 'no access' };
+const OBJECT_NAME = /^[A-Za-z][A-Za-z0-9_]{0,79}$/;
+const listText = items => items.length <= 1 ? (items[0] || '') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
+const profileLabel = name => /profile$/i.test(name || '') ? `the ${name}` : `the ${name || "user's"} profile`;
+const capital = t => t ? t[0].toUpperCase() + t.slice(1) : t;
+const sameId = (a, b) => !!a && !!b && String(a).slice(0, 15) === String(b).slice(0, 15);
 
 async function recordAccess(apiOrigin, userId, recordId, objectName) {
-  if (!USER_ID.test(userId) || !SOQL_ID.test(recordId) || !/^[A-Za-z][A-Za-z0-9_]{0,79}$/.test(objectName)) {
+  if (!USER_ID.test(userId) || !SOQL_ID.test(recordId) || !OBJECT_NAME.test(objectName)) {
     throw new Error('Open a record page in your admin tab first.');
   }
   const sid = await getSid(apiOrigin);
-  const one = async soql => (await query(apiOrigin, sid, soql)).records?.[0] || null;
-  const tryQuery = async soql => { try { return (await query(apiOrigin, sid, soql)).records || []; } catch (_) { return null; } };
-  const [access, user] = await Promise.all([
-    one(`SELECT RecordId, HasReadAccess, HasEditAccess, HasDeleteAccess, MaxAccessLevel FROM UserRecordAccess WHERE UserId = '${userId}' AND RecordId = '${recordId}'`),
-    one(`SELECT Id, Name, UserRoleId, UserRole.Name, UserType, Profile.Name FROM User WHERE Id = '${userId}'`)
-  ]);
-  const reasons = [];
-  const notes = [];
-  const owned = await tryQuery(`SELECT Id, OwnerId, Owner.Name FROM ${objectName} WHERE Id = '${recordId}'`);
-  const record = owned?.[0] || null;
-  if (record?.OwnerId && record.OwnerId.slice(0, 15) === userId.slice(0, 15)) reasons.push('They own this record.');
-  else if (record?.Owner?.Name) notes.push(`The record is owned by ${record.Owner.Name}.`);
-
-  // Permissions from the profile and permission sets, for this object only.
-  const assignments = (await queryAll(apiOrigin, sid,
-    `SELECT PermissionSetId, PermissionSet.Label, PermissionSet.IsOwnedByProfile, PermissionSet.Profile.Name FROM PermissionSetAssignment WHERE AssigneeId = '${userId}'`)).records;
-  const setName = id => {
-    const a = assignments.find(x => x.PermissionSetId === id);
-    return a?.PermissionSet?.IsOwnedByProfile ? `the ${a.PermissionSet.Profile?.Name || 'user\'s'} profile` : `the ${a?.PermissionSet?.Label || id} permission set`;
-  };
-  const sets = idList(assignments.map(a => a.PermissionSetId));
-  let canRead = false;
-  if (sets) {
-    const [objectPerms, systemPerms] = await Promise.all([
-      query(apiOrigin, sid, `SELECT ParentId, PermissionsRead, PermissionsEdit, PermissionsViewAllRecords, PermissionsModifyAllRecords FROM ObjectPermissions WHERE ParentId IN (${sets}) AND SobjectType = '${objectName}'`),
-      query(apiOrigin, sid, `SELECT Id, PermissionsViewAllData, PermissionsModifyAllData FROM PermissionSet WHERE Id IN (${sets}) AND (PermissionsViewAllData = true OR PermissionsModifyAllData = true)`)
-    ]);
-    for (const p of systemPerms.records || []) {
-      reasons.push(`${p.PermissionsModifyAllData ? 'Modify All Data' : 'View All Data'} from ${setName(p.Id)} lets them see every record.`);
-      canRead = true;
-    }
-    for (const p of objectPerms.records || []) {
-      if (p.PermissionsModifyAllRecords || p.PermissionsViewAllRecords) {
-        reasons.push(`${p.PermissionsModifyAllRecords ? 'Modify All' : 'View All'} on ${objectName} from ${setName(p.ParentId)} lets them see every ${objectName}.`);
-      }
-      if (p.PermissionsRead) canRead = true;
-    }
-  }
-  if (!canRead) notes.push(`They have no Read permission on ${objectName} from their profile or permission sets, so sharing alone can't give them access.`);
-
-  // Organization-wide default for this object.
-  const entity = (await tryQuery(`SELECT InternalSharingModel, ExternalSharingModel FROM EntityDefinition WHERE QualifiedApiName = '${objectName}'`))?.[0];
-  const external = user?.UserType && user.UserType !== 'Standard';
-  const model = external ? entity?.ExternalSharingModel : entity?.InternalSharingModel;
-  if (model) {
-    const label = SHARING_LABEL[model] || model;
-    if (/^(Read|ReadWrite|ReadWriteTransfer|FullAccess)$/.test(model)) reasons.push(`The ${external ? 'external' : 'internal'} org-wide default for ${objectName} is ${label}.`);
-    else notes.push(`The ${external ? 'external' : 'internal'} org-wide default for ${objectName} is ${label}.`);
-  }
-
-  // Share rows on this record, matched against the user and their groups.
-  const custom = /__c$/.test(objectName);
-  const shareObject = custom ? objectName.replace(/__c$/, '__Share') : `${objectName}Share`;
-  const shareField = custom ? 'ParentId' : `${objectName}Id`;
-  const levelField = custom ? 'AccessLevel' : `${objectName}AccessLevel`;
-  const shares = await tryQuery(`SELECT UserOrGroupId, RowCause, ${levelField} FROM ${shareObject} WHERE ${shareField} = '${recordId}' LIMIT 500`);
-  if (shares && shares.length) {
-    const groupIds = new Set();
-    const members = await tryQuery(`SELECT GroupId FROM GroupMember WHERE UserOrGroupId = '${userId}' LIMIT 1000`);
-    (members || []).forEach(m => groupIds.add(m.GroupId));
-    if (user?.UserRoleId) {
-      const roleGroups = await tryQuery(`SELECT Id FROM Group WHERE RelatedId = '${user.UserRoleId}'`);
-      (roleGroups || []).forEach(g => groupIds.add(g.Id));
-    }
-    const shareGroups = shares.filter(s => String(s.UserOrGroupId).startsWith('00G')).map(s => s.UserOrGroupId);
-    const groupNames = new Map();
-    if (shareGroups.length) {
-      const rows = await tryQuery(`SELECT Id, Name, DeveloperName, Type, Related.Name FROM Group WHERE Id IN (${idList(shareGroups)})`);
-      (rows || []).forEach(g => groupNames.set(g.Id, g.Type === 'Role' || g.Type === 'RoleAndSubordinates' || g.Type === 'RoleAndSubordinatesInternal'
-        ? `the ${g.Related?.Name || g.DeveloperName} role${g.Type === 'Role' ? '' : ' and its subordinates'}`
-        : `the ${g.Name || g.DeveloperName} ${g.Type === 'Queue' ? 'queue' : 'group'}`));
-    }
-    let unmatchedGroups = 0;
-    for (const s of shares) {
-      const how = ROW_CAUSE[s.RowCause] || `(${s.RowCause})`;
-      const level = String(s[levelField] || '').replace('All', 'Full access').replace('Edit', 'Read/Write');
-      if (String(s.UserOrGroupId).slice(0, 15) === userId.slice(0, 15)) {
-        if (s.RowCause !== 'Owner') reasons.push(`Shared with them directly ${how}${level ? ` (${level})` : ''}.`);
-      } else if (groupIds.has(s.UserOrGroupId)) {
-        reasons.push(`Shared with ${groupNames.get(s.UserOrGroupId) || 'a group they are in'} ${how}${level ? ` (${level})` : ''}.`);
-      } else if (String(s.UserOrGroupId).startsWith('00G')) unmatchedGroups++;
-    }
-    if (unmatchedGroups) notes.push(`${unmatchedGroups} more share${unmatchedGroups === 1 ? ' goes' : 's go'} to groups or roles they aren't directly in. They may still get access through the role hierarchy or a nested group.`);
-  }
-  if (access?.HasReadAccess && !reasons.length) {
-    notes.push('Salesforce says they can see it, but the reason is outside what this check covers, such as the role hierarchy above the owner, a nested group, a territory or an Experience Cloud sharing set.');
-  }
+  const ctx = accessContext(apiOrigin, sid, userId);
+  const user = await ctx.user();
+  const result = await analyzeRecord(ctx, objectName, recordId, 0);
   return {
     ok: true,
-    object: objectName, recordId,
     user: { Id: userId, Name: user?.Name || userId, role: user?.UserRole?.Name || '', profile: user?.Profile?.Name || '' },
-    access: { read: !!access?.HasReadAccess, edit: !!access?.HasEditAccess, del: !!access?.HasDeleteAccess, level: access?.MaxAccessLevel || 'None' },
-    reasons, notes
+    ...result
+  };
+}
+
+// Everything about the user that doesn't depend on the record, loaded once.
+function accessContext(apiOrigin, sid, userId) {
+  const memo = new Map();
+  const once = (key, fn) => { if (!memo.has(key)) memo.set(key, fn()); return memo.get(key); };
+  const rows = async soql => (await query(apiOrigin, sid, soql)).records || [];
+  const tryRows = async soql => { try { return await rows(soql); } catch (_) { return null; } };
+  const ctx = {
+    userId, rows, tryRows,
+    all: async soql => (await queryAll(apiOrigin, sid, soql)).records || [],
+    describe: name => once(`describe:${name}`, () => apiRequest(apiOrigin, sid, `sobjects/${name}/describe`).catch(() => null)),
+    user: () => once('user', async () => (await rows(`SELECT Id, Name, UserRoleId, UserRole.Name, UserType, Profile.Name FROM User WHERE Id = '${userId}'`))[0] || null),
+    roles: () => once('roles', async () => {
+      const map = new Map();
+      (await ctx.all('SELECT Id, Name, ParentRoleId FROM UserRole')).forEach(r => map.set(r.Id, r));
+      return map;
+    }),
+    // Permission sets the user holds: the profile's, their own, and the
+    // combined set behind each permission set group, plus the group's parts.
+    perms: () => once('perms', async () => {
+      const base = 'PermissionSetId, PermissionSet.Label, PermissionSet.IsOwnedByProfile, PermissionSet.Profile.Name';
+      const assigned = await ctx.all(`SELECT ${base}, PermissionSetGroupId, PermissionSetGroup.MasterLabel, PermissionSetGroup.Status FROM PermissionSetAssignment WHERE AssigneeId = '${userId}'`)
+        .catch(() => ctx.all(`SELECT ${base} FROM PermissionSetAssignment WHERE AssigneeId = '${userId}'`));
+      const groupIds = idList(assigned.map(a => a.PermissionSetGroupId).filter(Boolean));
+      const parts = groupIds ? (await ctx.tryRows(`SELECT PermissionSetGroupId, PermissionSetId, PermissionSet.Label FROM PermissionSetGroupComponent WHERE PermissionSetGroupId IN (${groupIds})`)) || [] : [];
+      return { assigned, parts };
+    }),
+    groups: () => once('groups', () => userGroups(ctx))
+  };
+  return ctx;
+}
+
+// The user's role and the roles above it.
+async function roleChain(ctx, roleId) {
+  const roles = await ctx.roles();
+  const chain = [];
+  for (let id = roleId; id && roles.has(id) && chain.length < 100; id = roles.get(id).ParentRoleId) chain.push(roles.get(id));
+  return chain;
+}
+
+// Every group that counts as the user for sharing: their role group, the
+// "role and subordinates" groups of their role and the roles above it, All
+// Internal Users, and any public group or queue that holds them, directly or
+// through another group. Each id maps to how they got in.
+async function userGroups(ctx) {
+  const user = await ctx.user();
+  const via = new Map();
+  if (user?.UserRoleId) {
+    const chain = await roleChain(ctx, user.UserRoleId);
+    const ids = idList(chain.map(r => r.Id));
+    const roleGroups = ids ? (await ctx.tryRows(`SELECT Id, Type, RelatedId FROM Group WHERE RelatedId IN (${ids}) AND Type IN ('Role', 'RoleAndSubordinates', 'RoleAndSubordinatesInternal')`)) || [] : [];
+    for (const g of roleGroups) {
+      if (g.Type === 'Role' && !sameId(g.RelatedId, user.UserRoleId)) continue;
+      if (g.Type === 'RoleAndSubordinatesInternal' && user.UserType && user.UserType !== 'Standard') continue;
+      via.set(g.Id, `through their role, ${user.UserRole?.Name || 'their role'}`);
+    }
+  }
+  if (!user?.UserType || user.UserType === 'Standard') {
+    const org = (await ctx.tryRows("SELECT Id FROM Group WHERE Type = 'Organization' LIMIT 1")) || [];
+    org.forEach(g => via.set(g.Id, 'as an internal user'));
+  }
+  let frontier = [ctx.userId, ...via.keys()];
+  for (let level = 0; level < 6 && frontier.length; level++) {
+    const next = [];
+    for (let i = 0; i < frontier.length; i += 200) {
+      const members = (await ctx.tryRows(`SELECT GroupId, UserOrGroupId FROM GroupMember WHERE UserOrGroupId IN (${idList(frontier.slice(i, i + 200))})`)) || [];
+      for (const m of members) {
+        if (via.has(m.GroupId)) continue;
+        via.set(m.GroupId, sameId(m.UserOrGroupId, ctx.userId) ? 'as a direct member' : 'through a group or role inside it');
+        next.push(m.GroupId);
+      }
+    }
+    frontier = next;
+  }
+  return via;
+}
+
+async function groupLabels(ctx, ids) {
+  const names = new Map();
+  const list = idList(ids);
+  if (!list) return names;
+  const rows = (await ctx.tryRows(`SELECT Id, Name, DeveloperName, Type, Related.Name FROM Group WHERE Id IN (${list})`)) || [];
+  for (const g of rows) {
+    const name = g.Name || g.DeveloperName;
+    if (g.Type === 'Role') names.set(g.Id, `the ${g.Related?.Name || name} role`);
+    else if (/^RoleAndSubordinates/.test(g.Type)) names.set(g.Id, `the ${g.Related?.Name || name} role and its subordinates`);
+    else if (g.Type === 'Organization') names.set(g.Id, 'All Internal Users');
+    else if (g.Type === 'Queue') names.set(g.Id, `the ${name} queue`);
+    else if (g.Type === 'Territory' || g.Type === 'TerritoryAndSubordinates') names.set(g.Id, `the ${name} territory`);
+    else names.set(g.Id, `the ${name} group`);
+  }
+  return names;
+}
+
+// Object permissions for one object, with where each one comes from.
+async function objectAccess(ctx, objectName) {
+  const { assigned, parts } = await ctx.perms();
+  const setIds = assigned.map(a => a.PermissionSetId);
+  const partIds = parts.map(p => p.PermissionSetId).filter(id => String(id).startsWith('0PS'));
+  const ids = idList([...setIds, ...partIds]);
+  if (!ids) return null;
+  const [objectRows, systemRows] = await Promise.all([
+    ctx.rows(`SELECT ParentId, PermissionsRead, PermissionsEdit, PermissionsDelete, PermissionsViewAllRecords, PermissionsModifyAllRecords FROM ObjectPermissions WHERE ParentId IN (${ids}) AND SobjectType = '${objectName}'`),
+    ctx.rows(`SELECT Id, PermissionsViewAllData, PermissionsModifyAllData FROM PermissionSet WHERE Id IN (${idList(setIds)}) AND (PermissionsViewAllData = true OR PermissionsModifyAllData = true)`)
+  ]);
+  const byId = new Map(objectRows.map(r => [r.ParentId, r]));
+  const out = { read: [], edit: [], del: [], viewAll: [], modifyAll: [], viewAllData: [], modifyAllData: [], muted: [], outdated: [] };
+  const add = (row, name) => {
+    if (row.PermissionsRead) out.read.push(name);
+    if (row.PermissionsEdit) out.edit.push(name);
+    if (row.PermissionsDelete) out.del.push(name);
+    if (row.PermissionsViewAllRecords) out.viewAll.push(name);
+    if (row.PermissionsModifyAllRecords) out.modifyAll.push(name);
+  };
+  for (const a of assigned) {
+    if (a.PermissionSetGroupId) {
+      const label = `the ${a.PermissionSetGroup?.MasterLabel || 'unnamed'} permission set group`;
+      if (a.PermissionSetGroup?.Status && a.PermissionSetGroup.Status !== 'Updated') out.outdated.push(label);
+      const mine = parts.filter(p => p.PermissionSetGroupId === a.PermissionSetGroupId && byId.has(p.PermissionSetId));
+      const from = key => mine.filter(p => byId.get(p.PermissionSetId)[key]).map(p => p.PermissionSet?.Label || p.PermissionSetId);
+      const combined = byId.get(a.PermissionSetId);
+      // The group's combined set is what counts (it has muting applied). If
+      // Salesforce returns no row for it, fall back to its parts.
+      const row = combined || mine.reduce((acc, p) => {
+        const r = byId.get(p.PermissionSetId);
+        for (const k of Object.keys(r)) if (k.startsWith('Permissions') && r[k]) acc[k] = true;
+        return acc;
+      }, {});
+      const readers = from('PermissionsRead');
+      add(row, readers.length ? `${label} (through ${listText(readers)})` : label);
+      if (combined && !combined.PermissionsRead && readers.length) out.muted.push(`${label} mutes Read that ${listText(readers)} would give`);
+    } else {
+      const row = byId.get(a.PermissionSetId);
+      if (row) add(row, a.PermissionSet?.IsOwnedByProfile ? profileLabel(a.PermissionSet.Profile?.Name) : `the ${a.PermissionSet?.Label || a.PermissionSetId} permission set`);
+    }
+  }
+  const nameOf = id => {
+    const a = assigned.find(x => x.PermissionSetId === id);
+    if (a?.PermissionSetGroupId) return `the ${a.PermissionSetGroup?.MasterLabel} permission set group`;
+    return a?.PermissionSet?.IsOwnedByProfile ? profileLabel(a.PermissionSet.Profile?.Name) : `the ${a?.PermissionSet?.Label || id} permission set`;
+  };
+  for (const s of systemRows) {
+    if (s.PermissionsModifyAllData) out.modifyAllData.push(nameOf(s.Id));
+    else if (s.PermissionsViewAllData) out.viewAllData.push(nameOf(s.Id));
+  }
+  return out;
+}
+
+async function parentFieldOf(ctx, objectName, describe) {
+  if (PARENT_FIELD[objectName]) return { field: PARENT_FIELD[objectName], object: null };
+  const masters = (describe?.fields || [])
+    .filter(f => f.type === 'reference' && f.cascadeDelete && f.relationshipOrder != null && f.referenceTo?.length === 1)
+    .sort((a, b) => (a.relationshipOrder || 0) - (b.relationshipOrder || 0));
+  return masters[0] ? { field: masters[0].name, object: masters[0].referenceTo[0] } : null;
+}
+
+async function analyzeRecord(ctx, objectName, recordId, depth) {
+  const user = await ctx.user();
+  const external = !!user?.UserType && user.UserType !== 'Standard';
+  const checks = [];
+  const check = (result, title, detail = '') => checks.push({ result, title, detail });
+  const describe = await ctx.describe(objectName);
+  const fieldNames = new Set((describe?.fields || []).map(f => f.name));
+  const label = describe?.label || objectName;
+
+  const [access, entity, perms] = await Promise.all([
+    ctx.rows(`SELECT RecordId, HasReadAccess, HasEditAccess, HasDeleteAccess, MaxAccessLevel FROM UserRecordAccess WHERE UserId = '${ctx.userId}' AND RecordId = '${recordId}'`).then(r => r[0] || null),
+    ctx.tryRows(`SELECT InternalSharingModel, ExternalSharingModel FROM EntityDefinition WHERE QualifiedApiName = '${objectName}'`).then(r => r?.[0] || null),
+    objectAccess(ctx, objectName)
+  ]);
+  const model = (external ? entity?.ExternalSharingModel : entity?.InternalSharingModel) || '';
+  const byParent = model === 'ControlledByParent';
+  const parentInfo = byParent ? await parentFieldOf(ctx, objectName, describe) : null;
+  const accountChild = ACCOUNT_CHILD_LEVEL[objectName] && fieldNames.has('AccountId');
+
+  // The record itself: owner, parent and account.
+  const fields = ['Id'];
+  if (fieldNames.has('OwnerId')) fields.push('OwnerId');
+  if (fieldNames.has('Name')) fields.push('Name');
+  if (parentInfo?.field && fieldNames.has(parentInfo.field)) fields.push(parentInfo.field);
+  if (accountChild) fields.push('AccountId');
+  const record = (await ctx.tryRows(`SELECT ${[...new Set(fields)].join(', ')} FROM ${objectName} WHERE Id = '${recordId}'`))?.[0] || null;
+
+  // 1. Object permissions.
+  if (!perms) check('unknown', `Object permissions on ${label}`, 'I could not read their profile or permission sets.');
+  else {
+    const levels = [['Read', perms.read], ['Edit', perms.edit], ['Delete', perms.del]];
+    if (perms.read.length) {
+      // "Read and Edit from the profile. Delete from the Sales permission set."
+      const bySource = new Map();
+      levels.forEach(([n, sources]) => sources.forEach(src => bySource.set(src, [...(bySource.get(src) || []), n])));
+      const lines = new Map();
+      bySource.forEach((names, src) => { const k = listText(names); lines.set(k, [...(lines.get(k) || []), src]); });
+      check('grants', `Read on ${label}: yes`, [...lines].map(([what, srcs]) => `${what} from ${listText(srcs)}.`).join(' '));
+    }
+    else check('blocks', `Read on ${label}: no`, `Their profile, permission sets and permission set groups don't give Read on ${label}, so no sharing can open this record to them.`);
+    perms.muted.forEach(m => check('blocks', 'Muted in a permission set group', `${capital(m)}.`));
+    perms.outdated.forEach(g => check('unknown', 'Permission set group is recalculating', `${g} isn't up to date, so its permissions may change.`));
+    const all = [
+      ...perms.modifyAllData.map(s => `Modify All Data from ${s}`), ...perms.viewAllData.map(s => `View All Data from ${s}`),
+      ...perms.modifyAll.map(s => `Modify All on ${label} from ${s}`), ...perms.viewAll.map(s => `View All on ${label} from ${s}`)
+    ];
+    if (all.length) check('grants', 'View All or Modify All', `${all.join('. ')}. This opens every ${label} to them.`);
+    else check('none', 'View All or Modify All', `No View All Data, Modify All Data, or View All or Modify All on ${label}.`);
+  }
+
+  // 2. Organization-wide default.
+  if (model) {
+    const text = SHARING_LABEL[model] || model;
+    const who = external ? 'external' : 'internal';
+    if (/^(Read|ReadWrite|ReadWriteTransfer|FullAccess)$/.test(model)) check('grants', `Org-wide default: ${text}`, `The ${who} default opens every ${label} to them.`);
+    else if (byParent) check('none', `Org-wide default: ${text}`, `Access to a ${label} comes from access to its parent record, checked below.`);
+    else check('none', `Org-wide default: ${text}`, `The ${who} default gives no access by itself, so it comes down to ownership, the role hierarchy and sharing.`);
+  } else check('unknown', 'Org-wide default', `I could not read the sharing setting for ${label}.`);
+
+  const groups = await ctx.groups();
+  // 3. Ownership and the role hierarchy (not used when the parent controls access).
+  if (!byParent && record?.OwnerId) {
+    const ownerId = record.OwnerId;
+    if (sameId(ownerId, ctx.userId)) check('grants', 'Owner', 'They own this record.');
+    else if (String(ownerId).startsWith('00G')) {
+      const name = (await groupLabels(ctx, [ownerId])).get(ownerId) || 'a queue';
+      if (groups.has(ownerId)) check('grants', 'Owner', `${capital(name)} owns it, and they're a member.`);
+      else check('none', 'Owner', `${capital(name)} owns it, and they're not a member.`);
+    } else {
+      const owner = (await ctx.tryRows(`SELECT Id, Name, UserRoleId, UserRole.Name FROM User WHERE Id = '${ownerId}'`))?.[0];
+      check('none', 'Owner', `${owner?.Name || 'Someone else'} owns it.`);
+      if (!user?.UserRoleId) check('none', 'Role hierarchy', 'They have no role, so the role hierarchy gives them nothing.');
+      else if (!owner?.UserRoleId) check('none', 'Role hierarchy', `${owner?.Name || 'The owner'} has no role, so no one gets access through the hierarchy.`);
+      else {
+        const chain = await roleChain(ctx, owner.UserRoleId);
+        const above = chain.slice(1).some(r => sameId(r.Id, user.UserRoleId));
+        const custom = /__c$/.test(objectName);
+        if (above) check('grants', 'Role hierarchy', `Their role, ${user.UserRole?.Name}, is above the owner's role, ${owner.UserRole?.Name}.${custom ? ` This counts only if ${label} has "Grant Access Using Hierarchies" on.` : ''}`);
+        else check('none', 'Role hierarchy', `Their role, ${user.UserRole?.Name}, isn't above the owner's role, ${owner.UserRole?.Name}.`);
+      }
+    }
+  }
+
+  // 4. Share rows on the record: sharing rules, manual shares, teams, territories.
+  if (!byParent) {
+    const custom = /__c$/.test(objectName);
+    const shareObject = custom ? objectName.replace(/__c$/, '__Share') : `${objectName}Share`;
+    const shareField = custom ? 'ParentId' : `${objectName}Id`;
+    const levelField = custom ? 'AccessLevel' : `${objectName}AccessLevel`;
+    const shares = await ctx.tryRows(`SELECT UserOrGroupId, RowCause, ${levelField} FROM ${shareObject} WHERE ${shareField} = '${recordId}' LIMIT 1000`);
+    if (shares == null) check('unknown', 'Sharing', `I could not read the sharing table for ${label}.`);
+    else {
+      const names = await groupLabels(ctx, shares.filter(s => String(s.UserOrGroupId).startsWith('00G')).map(s => s.UserOrGroupId));
+      const found = new Map(SHARE_GROUPS.map(([k]) => [k, { mine: [], others: 0 }]));
+      for (const s of shares) {
+        if (s.RowCause === 'Owner') continue;
+        const [kind, how] = ROW_CAUSE[s.RowCause] || ['other', `(${s.RowCause})`];
+        const level = LEVEL_TEXT[s[levelField]] || s[levelField] || '';
+        const slot = found.get(kind);
+        if (sameId(s.UserOrGroupId, ctx.userId)) slot.mine.push(`Shared with them directly ${how}${level ? ` (${level})` : ''}.`);
+        else if (groups.has(s.UserOrGroupId)) slot.mine.push(`Shared with ${names.get(s.UserOrGroupId) || 'a group they are in'} ${how}${level ? ` (${level})` : ''}. They're in it ${groups.get(s.UserOrGroupId)}.`);
+        else slot.others++;
+      }
+      for (const [kind, title] of SHARE_GROUPS) {
+        const { mine, others } = found.get(kind);
+        if (mine.length) check('grants', title, mine.join(' '));
+        else if (others) check('none', title, `${others} share${others === 1 ? '' : 's'} on this record, none to them or a group, role or queue they're in.`);
+        else if (['rule', 'manual', 'team'].includes(kind)) check('none', title, 'None on this record.');
+      }
+    }
+  }
+
+  // 5. Opportunities, cases and contacts also open up through their account.
+  if (!byParent && accountChild && record?.AccountId) {
+    const field = ACCOUNT_CHILD_LEVEL[objectName];
+    const rowsA = await ctx.tryRows(`SELECT UserOrGroupId, RowCause, ${field} FROM AccountShare WHERE AccountId = '${record.AccountId}' LIMIT 1000`);
+    const mine = (rowsA || []).filter(s => (sameId(s.UserOrGroupId, ctx.userId) || groups.has(s.UserOrGroupId)) && s[field] && s[field] !== 'None');
+    const title = `Access through the account`;
+    if (rowsA == null) check('unknown', title, 'I could not read the account\'s sharing.');
+    else if (mine.length) {
+      const best = mine.map(s => s[field]).includes('Edit') ? 'Edit' : mine.map(s => s[field]).includes('All') ? 'All' : 'Read';
+      check('grants', title, `Their access to the account gives ${LEVEL_TEXT[best] || best} on its ${label} records.`);
+    } else check('none', title, `Their access to the account doesn't extend to its ${label} records.`);
+  }
+
+  // 6. Controlled by Parent: access to this record is access to the parent.
+  let parent = null;
+  if (byParent) {
+    const pid = parentInfo?.field ? record?.[parentInfo.field] : null;
+    let pObject = parentInfo?.object;
+    if (pid && !pObject) {
+      const ref = (describe?.fields || []).find(f => f.name === parentInfo.field)?.referenceTo || [];
+      pObject = ref[0] || null;
+    }
+    if (!pid || !pObject || !OBJECT_NAME.test(pObject)) check('unknown', 'Parent record', `${label} is controlled by its parent, but I couldn't find the parent of this record.`);
+    else if (depth >= 2) check('unknown', 'Parent record', `${label} is controlled by its parent ${pObject}. Open that record to check it.`);
+    else {
+      parent = await analyzeRecord(ctx, pObject, pid, depth + 1);
+      const pName = parent.name ? ` "${parent.name}"` : '';
+      if (parent.access.read) check('grants', `Parent ${parent.label}: can see it`, `${label} is controlled by its parent, and they can see the ${parent.label}${pName}${parent.access.edit ? ' and edit it' : ''}.`);
+      else check('blocks', `Parent ${parent.label}: can't see it`, `${label} is controlled by its parent, and they can't see the ${parent.label}${pName}. The reasons are under it below.`);
+    }
+  }
+
+  const readAccess = !!access?.HasReadAccess;
+  if (readAccess && !checks.some(c => c.result === 'grants' && !/^Read on /.test(c.title))) {
+    check('unknown', 'Something else gives access', 'Salesforce says they can see it, but none of the checks above explain it. It may be an Experience Cloud sharing set, a territory model, implicit sharing from a related record, or a nested group deeper than I follow.');
+  }
+  return {
+    object: objectName, label, recordId, name: record?.Name || '',
+    access: { read: readAccess, edit: !!access?.HasEditAccess, del: !!access?.HasDeleteAccess, level: access?.MaxAccessLevel || 'None' },
+    checks, parent
   };
 }
 
