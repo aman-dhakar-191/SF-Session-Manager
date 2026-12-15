@@ -3,6 +3,12 @@
   "name": "SF Session Manager",
   "version": "4.3.0",
   "description": "Salesforce user discovery with isolated profiles and Setup-domain Login As workflow.",
+  "icons": {
+    "16": "icons/icon-16.png",
+    "32": "icons/icon-32.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
+  },
   "permissions": [
     "tabs",
     "sidePanel",
@@ -30,7 +36,13 @@
     "default_path": "sidepanel.html"
   },
   "action": {
-    "default_title": "SF Session Manager"
+    "default_title": "SF Session Manager",
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "32": "icons/icon-32.png",
+      "48": "icons/icon-48.png",
+      "128": "icons/icon-128.png"
+    }
   },
   "content_scripts": [
     {
