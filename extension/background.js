@@ -877,6 +877,116 @@ async function permissionsKey() {
   return [...new Uint8Array(digest)].slice(0, 6).map(b => b.toString(16).padStart(2, '0')).join('');
 }
 
+/* ---------- Field details on record pages (field-details.js) ---------- */
+// Runs with the session of the window the page is in, so in a Login As window
+// the answers are that user's own: describe only lists fields they can read.
+const NAME_RE = /^[A-Za-z][A-Za-z0-9_]{0,79}$/;
+const FIELD_CACHE = new Map();
+const FIELD_CACHE_MS = 15 * 60 * 1000;
+
+function pageApiOrigin(sender) {
+  // Only the sending tab's own address decides which org is asked.
+  const origin = sender?.tab ? apiOriginForTab(sender.tab) : null;
+  if (!origin || !isSalesforceApiOrigin(origin)) throw new Error('This page is not a Salesforce org page.');
+  return origin;
+}
+
+function fieldSummary(f) {
+  const picklist = (f.picklistValues || []).filter(v => v.active !== false);
+  return {
+    name: f.name,
+    label: f.label,
+    type: f.type,
+    length: f.length || 0,
+    precision: f.precision || 0,
+    scale: f.scale || 0,
+    digits: f.digits || 0,
+    required: f.nillable === false && f.createable === true && f.defaultedOnCreate !== true,
+    editable: f.updateable === true,
+    createable: f.createable === true,
+    custom: f.custom === true,
+    unique: f.unique === true,
+    externalId: f.externalId === true,
+    calculated: f.calculated === true,
+    autoNumber: f.autoNumber === true,
+    formula: f.calculatedFormula ? String(f.calculatedFormula).slice(0, 2000) : '',
+    helpText: f.inlineHelpText ? String(f.inlineHelpText).slice(0, 1000) : '',
+    referenceTo: (f.referenceTo || []).slice(0, 10),
+    relationshipName: f.relationshipName || '',
+    controllerName: f.controllerName || '',
+    defaultValue: f.defaultValueFormula ? String(f.defaultValueFormula).slice(0, 300) : '',
+    picklist: picklist.slice(0, 60).map(v => ({ label: v.label, value: v.value, isDefault: v.defaultValue === true })),
+    picklistMore: Math.max(0, picklist.length - 60)
+  };
+}
+
+async function currentUser(origin, sid) {
+  const key = `${origin}|me|${sid.slice(-12)}`;
+  const hit = FIELD_CACHE.get(key);
+  if (hit && Date.now() - hit.at < FIELD_CACHE_MS) return hit.value;
+  let value = null;
+  try {
+    const me = await apiRequest(origin, sid, 'chatter/users/me');
+    const u = me.user || me;
+    if (/^005[A-Za-z0-9]{12,15}$/.test(u.id || '')) value = { id: u.id, name: u.name || u.displayName || '' };
+  } catch (_) {}
+  FIELD_CACHE.set(key, { at: Date.now(), value });
+  return value;
+}
+
+async function fieldInfo(sender, object) {
+  if (!NAME_RE.test(object || '')) throw new Error('Unknown object.');
+  const origin = pageApiOrigin(sender);
+  const sid = await getSid(origin);
+  const key = `${origin}|${object}|${sid.slice(-12)}`;
+  const hit = FIELD_CACHE.get(key);
+  if (hit && Date.now() - hit.at < FIELD_CACHE_MS) return hit.value;
+  const [describe, me, store] = await Promise.all([
+    apiRequest(origin, sid, `sobjects/${object}/describe`),
+    currentUser(origin, sid),
+    chrome.storage.local.get('sfsmWindow')
+  ]);
+  const value = {
+    ok: true,
+    object: describe.name,
+    label: describe.label,
+    user: me,
+    loginAs: !!store.sfsmWindow,
+    fields: (describe.fields || []).map(fieldSummary)
+  };
+  FIELD_CACHE.set(key, { at: Date.now(), value });
+  return value;
+}
+
+// Which profile or permission sets give this user access to one field. A
+// regular user may not be allowed to read permission records; then we say so.
+async function fieldGrants(sender, object, field) {
+  if (!NAME_RE.test(object || '') || !NAME_RE.test(field || '')) throw new Error('Unknown field.');
+  const origin = pageApiOrigin(sender);
+  const sid = await getSid(origin);
+  const me = await currentUser(origin, sid);
+  if (!me) return { ok: false, error: 'Salesforce did not say who is signed in here.' };
+  const where = `SobjectType = '${object}' AND Field = '${object}.${field}' AND ParentId IN (SELECT PermissionSetId FROM PermissionSetAssignment WHERE AssigneeId = '${me.id}')`;
+  const base = 'SELECT PermissionsRead, PermissionsEdit, Parent.Label, Parent.IsOwnedByProfile, Parent.Profile.Name';
+  let rows;
+  try {
+    rows = (await query(origin, sid, `${base}, Parent.Type, Parent.PermissionSetGroup.MasterLabel FROM FieldPermissions WHERE ${where}`)).records || [];
+  } catch (_) {
+    try {
+      rows = (await query(origin, sid, `${base} FROM FieldPermissions WHERE ${where}`)).records || [];
+    } catch (error) {
+      return { ok: false, error: `Salesforce didn't let ${me.name || 'this user'} look up permissions (${error.message}).` };
+    }
+  }
+  const grants = rows.map(r => {
+    const p = r.Parent || {};
+    const kind = p.IsOwnedByProfile ? 'Profile' : (p.Type === 'Group' ? 'Permission set group' : 'Permission set');
+    const name = p.IsOwnedByProfile ? (p.Profile?.Name || p.Label) : (p.PermissionSetGroup?.MasterLabel || p.Label);
+    return { kind, name: String(name || '').slice(0, 120), read: !!r.PermissionsRead, edit: !!r.PermissionsEdit };
+  }).filter(g => g.read || g.edit);
+  return { ok: true, user: me, grants };
+}
+
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (!message || !message.type) return false;
 
@@ -919,6 +1029,14 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     queryUsers(String(message.apiOrigin || ''), message.search, message.filters, !!message.facets)
       .then(sendResponse)
       .catch(error => sendResponse({ ok: false, error: error.message || String(error) }));
+    return true;
+  }
+
+  if (message.type === 'SFSM_FIELD_INFO' || message.type === 'SFSM_FIELD_GRANTS') {
+    const work = message.type === 'SFSM_FIELD_INFO'
+      ? fieldInfo(sender, String(message.object || ''))
+      : fieldGrants(sender, String(message.object || ''), String(message.field || ''));
+    work.then(sendResponse).catch(error => sendResponse({ ok: false, error: error.message || String(error) }));
     return true;
   }
 

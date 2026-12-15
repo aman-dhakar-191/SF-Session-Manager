@@ -48,6 +48,15 @@
       ],
       "run_at": "document_idle",
       "all_frames": true
+    },
+    {
+      "matches": [
+        "https://*.lightning.force.com/*"
+      ],
+      "js": [
+        "field-details.js"
+      ],
+      "run_at": "document_idle"
     }
   ],
   "web_accessible_resources": [

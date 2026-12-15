@@ -1176,6 +1176,11 @@ $('search').addEventListener('input', () => { state.personaMatches = null; rende
 chrome.storage.local.get('sfsm_hide_integration').then(({ sfsm_hide_integration: v }) => {
   if (typeof v === 'boolean') $('filter-hide-int').checked = v;
 }).catch(() => {});
+chrome.storage.local.get('sfsmFieldsAdmin').then(({ sfsmFieldsAdmin: v }) => { $('fields-admin').checked = !!v; }).catch(() => {});
+$('fields-admin').addEventListener('change', () => {
+  chrome.storage.local.set({ sfsmFieldsAdmin: $('fields-admin').checked }).catch(() => {});
+  toast($('fields-admin').checked ? 'Record pages now have a Fields button at the bottom left.' : 'The Fields button is off in this browser.');
+});
 $('search').addEventListener('keydown', event => {
   if (event.key !== 'Enter') return;
   const q = $('search').value.trim().toLowerCase();
