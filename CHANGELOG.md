@@ -2,6 +2,11 @@
 
 Newest first. Versions before 3.4.2 have no notes.
 
+## 4.3.2
+
+- New icon: two app windows, each with its own user, on dark navy, to show that each user gets a separate session.
+- Added a privacy policy (PRIVACY.md) and store listing notes.
+
 ## 4.3.1
 
 - The extension now has its own icon (blue square with "SF" and a green dot), shown in the toolbar, the side panel and edge://extensions.
