@@ -2,6 +2,12 @@
 
 Newest first. Versions before 3.4.2 have no notes.
 
+## Unreleased
+
+- Click a user's profile badge to open that profile in Setup, in a new tab next to your admin tab.
+- New Details link on each user opens their user record in Setup, also next to your admin tab.
+- Each user card now shows the role, email and manager, and says "No role", "No email" or "No manager" when one isn't set.
+
 ## 4.1.1
 
 - Access to this record now checks everything that can give or block access, not only the profile: permission sets and permission set groups (and muting inside a group), the role hierarchy above the owner, queues, nested public groups, All Internal Users, sharing rules, manual shares, teams, account sharing for opportunities, cases and contacts, and the parent record when the object is Controlled by Parent. Each check shows whether it gives access, blocks it or gives nothing.

@@ -217,7 +217,7 @@ async function queryUsers(apiOrigin, search, filters, withFacets) {
   const filter = (term
     ? ` AND (Name LIKE '%${soqlLike(term)}%' OR Username LIKE '%${soqlLike(term)}%' OR Profile.Name LIKE '%${soqlLike(term)}%')`
     : '') + userFilterClause(filters || {});
-  const soql = `SELECT Id, Name, Username, Profile.Name, UserRole.Name, IsActive, UserType FROM User WHERE IsActive = true${filter} ORDER BY Name LIMIT ${USER_LIMIT}`;
+  const soql = `SELECT Id, Name, Username, Email, ProfileId, Profile.Name, UserRole.Name, Manager.Name, IsActive, UserType FROM User WHERE IsActive = true${filter} ORDER BY Name LIMIT ${USER_LIMIT}`;
   const [result, facets] = await Promise.all([
     query(apiOrigin, sid, soql),
     withFacets ? userFacets(apiOrigin, sid) : null
@@ -231,8 +231,10 @@ async function queryUsers(apiOrigin, search, filters, withFacets) {
       Id: user.Id,
       Name: user.Name,
       Username: user.Username,
-      Profile: user.Profile ? { Name: user.Profile.Name } : null,
+      Profile: user.Profile ? { Id: user.ProfileId, Name: user.Profile.Name } : null,
       UserRole: user.UserRole ? { Name: user.UserRole.Name } : null,
+      Email: user.Email || '',
+      Manager: user.Manager ? { Name: user.Manager.Name } : null,
       IsActive: user.IsActive,
       UserType: user.UserType
     }))
@@ -734,7 +736,7 @@ async function findPersona(apiOrigin, persona) {
   if (!where.length) throw new Error('This persona has no username or profile to match on.');
   const sid = await getSid(apiOrigin);
   const result = await query(apiOrigin, sid,
-    `SELECT Id, Name, Username, Profile.Name, UserRole.Name, UserType FROM User WHERE IsActive = true AND (${where.join(' OR ')}) ORDER BY Name LIMIT 100`);
+    `SELECT Id, Name, Username, Email, ProfileId, Profile.Name, UserRole.Name, Manager.Name, UserType FROM User WHERE IsActive = true AND (${where.join(' OR ')}) ORDER BY Name LIMIT 100`);
   const sameBase = (a, b) => a === b || a.startsWith(b + '.') || b.startsWith(a + '.');
   const scored = (result.records || []).map(u => {
     const un = String(u.Username || '').toLowerCase();
@@ -744,7 +746,7 @@ async function findPersona(apiOrigin, persona) {
     if (profile && u.Profile?.Name === profile) { score += 20; why.push('same profile'); }
     if (role && u.UserRole?.Name === role) { score += 10; why.push('same role'); }
     return {
-      user: { Id: u.Id, Name: u.Name, Username: u.Username, Profile: u.Profile ? { Name: u.Profile.Name } : null, UserRole: u.UserRole ? { Name: u.UserRole.Name } : null, IsActive: true, UserType: u.UserType },
+      user: { Id: u.Id, Name: u.Name, Username: u.Username, Profile: u.Profile ? { Id: u.ProfileId, Name: u.Profile.Name } : null, UserRole: u.UserRole ? { Name: u.UserRole.Name } : null, Email: u.Email || '', Manager: u.Manager ? { Name: u.Manager.Name } : null, IsActive: true, UserType: u.UserType },
       score, why: why.join(', ')
     };
   }).filter(m => m.score > 0).sort((a, b) => b.score - a.score || a.user.Name.localeCompare(b.user.Name));
