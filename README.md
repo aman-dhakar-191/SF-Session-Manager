@@ -68,7 +68,7 @@ Tick **Open the page I'm on** to open the same record or page you're on as that 
 - Each user keeps their own window profile, so opening the same user again is quick.
 - Each window has a coloured frame and a label with the org and user. Red with **PRODUCTION** means you're working in production.
 - **Compare**: click it on one user and then another to see where their access differs. **Copy as CSV** puts it on the clipboard.
-- **Record access**: when your admin tab is on a record, this shows whether a user can read, edit or delete it, and why.
+- **Access to this record**: when your admin tab is on a record, this shows whether a user can read, edit or delete it, and goes through each thing that could give or block access: object permissions from the profile, permission sets and permission set groups (including muting), View All and Modify All, the org-wide default, ownership and queues, the role hierarchy, sharing rules, manual shares, teams, the account for opportunities, cases and contacts, and the parent record for objects that are Controlled by Parent (a Quote's Opportunity, for example).
 - **Side by side…**: tick 2 to 4 users to open them at once, tiled across the screen, on the page you're on.
 - **Personas**: click the star next to a user to save them (for example "Sales Rep"). In any other org, click the persona above the list to find the matching user.
 - **Site**: external users get a Site button that logs in to their Experience Cloud site as them. The coloured frame and the signed-out card don't show on site pages (`*.my.site.com` or your own domain), because the extension only runs on Salesforce's own domains.

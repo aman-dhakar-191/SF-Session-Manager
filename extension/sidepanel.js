@@ -482,28 +482,30 @@ function userCard(user) {
   btn.type = 'button';
   btn.disabled = state.launching != null;
   btn.addEventListener('click', () => launchProfile(state.selected, user, btn));
-  const cmp = make('button', 'secondary small compare-btn', state.compareA?.Id === user.Id ? 'Picked' : 'Compare');
+  const picked = state.compareA?.Id === user.Id;
+  const cmp = make('button', `link-btn${picked ? ' on' : ''}`, picked ? 'Picked to compare' : 'Compare');
   cmp.type = 'button';
   cmp.title = state.compareA ? `Compare ${state.compareA.Name} with ${user.Name}` : `Compare ${user.Name}'s access with another user`;
   cmp.addEventListener('click', () => pickForCompare(user));
-  const buttons = make('div', 'user-buttons');
-  buttons.append(btn, cmp);
+  const more = make('div', 'user-more');
+  more.append(cmp);
   if (isSiteUser(user)) {
-    const site = make('button', 'secondary small compare-btn', 'Site');
+    const site = make('button', 'link-btn', 'Site login');
     site.type = 'button';
     site.title = `Log in to an Experience Cloud site as ${user.Name}`;
     site.disabled = state.launching != null;
     site.addEventListener('click', () => openSiteLogin(state.selected, user, site, card));
-    buttons.append(site);
+    more.append(site);
   }
   if (state.record) {
-    const why = make('button', 'secondary small compare-btn', 'Record access');
+    const why = make('button', 'link-btn', `Access to this ${state.record.object}`);
     why.type = 'button';
     why.title = `Why can ${user.Name} see (or not see) the ${state.record.object} open in your tab?`;
     why.addEventListener('click', () => openRecordAccess(user, state.record));
-    buttons.append(why);
+    more.append(why);
   }
-  card.append(avatar, info, buttons);
+  if (state.multi) card.classList.add('picking');
+  card.append(avatar, info, btn, more);
   return card;
 }
 
@@ -711,6 +713,7 @@ const firstName = name => String(name || '').split(' ')[0] || name;
 async function openCompare(a, b) {
   state.compareOpen = true; applyView();
   $('compare-title').textContent = `${a.Name} vs ${b.Name}`;
+  $('compare-sub').textContent = 'Read only. Shows where the two users\' access differs, from their profiles, permission sets and permission set groups.';
   $('compare-body').replaceChildren();
   status($('compare-status'), 'Reading both users\' permissions…');
   try {
@@ -793,6 +796,7 @@ function renderCompare(r) {
 async function openRecordAccess(user, record) {
   state.compareOpen = true; applyView();
   $('compare-title').textContent = `Can ${user.Name} see this ${record.object}?`;
+  $('compare-sub').textContent = 'Read only. Checks object permissions from their profile, permission sets and permission set groups, then the org-wide default, ownership, the role hierarchy, sharing rules, manual shares, teams and the parent record.';
   $('compare-body').replaceChildren();
   status($('compare-status'), 'Checking their access to the record…');
   try {
@@ -805,28 +809,51 @@ async function openRecordAccess(user, record) {
   }
 }
 
+const CHECK_MARK = { grants: '✓', blocks: '✕', none: '–', unknown: '?' };
+function accessChips(access) {
+  const chips = make('div', 'user-chips');
+  [['Read', access.read], ['Edit', access.edit], ['Delete', access.del]].forEach(([n, ok]) =>
+    chips.append(make('span', `pill ${ok ? 'ok' : 'warn'}`, `${n}: ${ok ? 'yes' : 'no'}`)));
+  return chips;
+}
+function checkList(checks) {
+  const ul = make('ul', 'checks');
+  checks.forEach(c => {
+    const li = make('li', c.result);
+    const mark = make('span', 'check-mark', CHECK_MARK[c.result] || '?');
+    mark.setAttribute('aria-label', { grants: 'gives access', blocks: 'blocks access', none: 'gives nothing', unknown: 'not sure' }[c.result] || '');
+    const text = make('div');
+    text.append(make('div', 'check-title', c.title));
+    if (c.detail) text.append(make('div', 'check-detail', c.detail));
+    li.append(mark, text);
+    ul.append(li);
+  });
+  return ul;
+}
+
 function renderRecordAccess(r) {
   const body = $('compare-body');
+  const label = r.label || r.object;
   const verdict = make('article', 'org-card compare-part');
   const can = r.access.edit ? 'can see and edit' : r.access.read ? 'can see but not edit' : "can't see";
-  verdict.append(make('div', 'org-name', `${r.user.Name} ${can} this record.`));
-  const chips = make('div', 'user-chips');
-  [['Read', r.access.read], ['Edit', r.access.edit], ['Delete', r.access.del]].forEach(([n, ok]) =>
-    chips.append(make('span', `pill ${ok ? 'ok' : 'warn'}`, `${n}: ${ok ? 'yes' : 'no'}`)));
-  verdict.append(chips);
-  verdict.append(make('div', 'muted small-note', `${r.object} ${r.recordId} · ${r.user.profile}${r.user.role ? ` · ${r.user.role}` : ''}`));
+  verdict.append(make('div', 'org-name', `${r.user.Name} ${can} this ${label}.`));
+  verdict.append(accessChips(r.access));
+  verdict.append(make('div', 'muted small-note', [r.user.profile, r.user.role].filter(Boolean).join(' · ')));
   body.append(verdict);
-  const list = (title, items) => {
-    if (!items.length) return;
-    const s = make('article', 'org-card compare-part');
-    s.append(make('div', 'org-name', title));
-    const ul = make('ul', 'reason-list');
-    items.forEach(t => ul.append(make('li', null, t)));
-    s.append(ul);
-    body.append(s);
-  };
-  list(r.access.read ? 'Why they have access' : 'What gives access here', r.reasons);
-  list('Also worth knowing', r.notes);
+
+  const checks = make('article', 'org-card compare-part');
+  checks.append(make('div', 'org-name', `What I checked on this ${label}`));
+  checks.append(checkList(r.checks || []));
+  body.append(checks);
+
+  for (let p = r.parent; p; p = p.parent) {
+    const card = make('article', 'org-card compare-part parent-card');
+    card.append(make('div', 'org-name', `Its parent ${p.label || p.object}${p.name ? `: ${p.name}` : ''}`));
+    card.append(accessChips(p.access));
+    card.append(checkList(p.checks || []));
+    body.append(card);
+  }
+  body.append(make('div', 'note', 'The Read, Edit and Delete answers come from Salesforce itself. The checks explain why.'));
 }
 
 /* ---------- Experience Cloud sites ---------- */
@@ -841,7 +868,7 @@ async function openSiteLogin(org, user, btn, card) {
     const sites = live.length ? live : r.sites;
     if (!sites.length) throw new Error(`${user.Name} isn't a member of any Experience Cloud site.`);
     if (sites.length === 1) {
-      btn.textContent = 'Site';
+      btn.textContent = 'Site login';
       await launchProfile(org, user, btn, { id: sites[0].id, contactId: r.contactId, name: sites[0].name });
       return;
     }
@@ -856,10 +883,10 @@ async function openSiteLogin(org, user, btn, card) {
       picker.append(b);
     });
     card.querySelector('.user-info')?.append(picker);
-    btn.textContent = 'Site'; btn.disabled = false;
+    btn.textContent = 'Site login'; btn.disabled = false;
   } catch (e) {
     toast(friendlyError(e.message), true);
-    btn.textContent = 'Site'; btn.disabled = false;
+    btn.textContent = 'Site login'; btn.disabled = false;
   }
 }
 

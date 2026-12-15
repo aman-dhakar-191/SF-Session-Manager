@@ -29,16 +29,18 @@
 
   <section id="users-section" hidden>
     <button id="back" class="text-button" type="button">← All orgs</button>
-    <div class="selected-head">
-      <h2 id="selected-org"></h2>
-      <div id="selected-user" class="muted"></div>
-      <div class="muted small-note">Each user opens in their own window. This tab stays signed in as you, so there's no logging back in afterwards.</div>
-      <button id="multi-toggle" class="secondary small" type="button">Side by side…</button>
+    <div class="selected-head head-row">
+      <div class="head-text">
+        <h2 id="selected-org"></h2>
+        <div id="selected-user" class="muted"></div>
+      </div>
+      <button id="multi-toggle" class="secondary small" type="button" title="Open 2 to 4 users at once, tiled across the screen">Side by side</button>
     </div>
-    <div id="multi-bar" class="compare-pick" hidden>
+    <div class="muted small-note intro-note">Each user opens in their own window. This tab stays signed in as you, so there's no logging back in afterwards.</div>
+    <div id="multi-bar" class="pick-bar" hidden>
       <span id="multi-count">Pick 2 to 4 users.</span>
-      <span><button id="multi-open" class="primary small" type="button" disabled>Open side by side</button>
-      <button id="multi-cancel" class="text-button" type="button">Cancel</button></span>
+      <span class="pick-actions"><button id="multi-cancel" class="text-button" type="button">Cancel</button>
+      <button id="multi-open" class="primary small" type="button" disabled>Open side by side</button></span>
     </div>
     <label class="same-page" id="same-page-row" hidden>
       <input type="checkbox" id="same-page" checked>
@@ -65,7 +67,7 @@
 
   <section id="compare-section" hidden>
     <button id="compare-back" class="text-button" type="button">← Users</button>
-    <div class="selected-head"><h2 id="compare-title">Compare access</h2><div class="muted small-note">Read only. Shows where the two users' access differs, from their profiles, permission sets and permission set groups.</div></div>
+    <div class="selected-head"><h2 id="compare-title">Compare access</h2><div id="compare-sub" class="muted small-note"></div></div>
     <div id="compare-status" class="status" role="status"></div>
     <div id="compare-body" class="stack"></div>
   </section>
