@@ -2,7 +2,7 @@
 
 Newest first. Versions before 3.4.2 have no notes.
 
-## Unreleased
+## 4.1.3
 
 - The "Login As" helper card no longer shows on a user record in your own admin tab, for example after you click Details. It still shows in the isolated window, where it belongs.
 
