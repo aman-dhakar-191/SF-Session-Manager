@@ -14,7 +14,7 @@ module.exports = [
     }
   },
   {
-    files: ['native-host/**/*.js', 'eslint.config.js'],
+    files: ['native-host/**/*.js', 'tests/**/*.js', 'eslint.config.js'],
     languageOptions: {
       ecmaVersion: 2022,
       sourceType: 'commonjs',
