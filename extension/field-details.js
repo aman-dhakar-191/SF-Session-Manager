@@ -107,7 +107,7 @@
       .msg{color:#5c5c5c;margin-top:6px}
     </style>
     <div class="card" hidden></div>
-    <button class="btn" type="button" title="Show each field's API name. Click a name for its details.">Fields</button>`;
+    <button class="btn" type="button" title="Show or hide each field's API name. Click a name for its details.">Show API names</button>`;
     const button = root.querySelector('.btn');
     const card = root.querySelector('.card');
     button.addEventListener('click', () => setShown(!state.shown));
@@ -267,6 +267,16 @@
       const field = byLabel.get(String(node.getAttribute('field-label')).trim().toLowerCase());
       if (field) placeTag(node, field);
     }
+    // 3. Last resort: any Lightning field label whose text matches exactly one
+    // field's label, for page layouts that carry neither of the marks above.
+    for (const label of deepQuery('.test-id__field-label')) {
+      if (label.querySelector(`[${TAG_ATTR}]`) || label.closest('[data-sfsm-tagged]')) continue;
+      const text = (label.textContent || '').replace(/\*/g, '').trim().toLowerCase();
+      const field = byLabel.get(text);
+      if (!field) continue;
+      const container = label.closest('.slds-form-element') || label.parentElement;
+      if (container && !container.querySelector(`[${TAG_ATTR}]`)) placeTag(container, field);
+    }
   }
 
   function clearTags() {
@@ -311,7 +321,7 @@
     }
     const u = buildUi();
     u.button.classList.toggle('on', state.shown);
-    u.button.textContent = state.shown ? 'Fields: on' : 'Fields';
+    u.button.textContent = state.shown ? 'Hide API names' : 'Show API names';
     if (!state.shown) { stopObserver(); clearTags(); closeCard(); return; }
     const info = await loadInfo();
     if (!info || !state.shown) return;

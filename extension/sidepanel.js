@@ -1183,8 +1183,9 @@ chrome.storage.local.get('sfsmFieldsAdmin').then(({ sfsmFieldsAdmin: v }) => { f
 fieldToggles().forEach(box => box.addEventListener('change', () => {
   const on = box.checked;
   fieldToggles().forEach(b => { b.checked = on; });
-  chrome.storage.local.set({ sfsmFieldsAdmin: on }).catch(() => {});
-  toast(on ? 'Record pages now have a Fields button at the bottom left. If a record page was already open before you updated the extension, refresh it once.' : 'The Fields button is off in this browser.');
+  // Turning the switch on also shows the names, so there is no second step.
+  chrome.storage.local.set(on ? { sfsmFieldsAdmin: true, sfsmFieldsShown: true } : { sfsmFieldsAdmin: false }).catch(() => {});
+  toast(on ? 'Record pages now show each field\'s API name next to its label. Click a name for its details. If a record page was already open, refresh it once.' : 'Field details are off in this browser.');
 }));
 $('search').addEventListener('keydown', event => {
   if (event.key !== 'Enter') return;

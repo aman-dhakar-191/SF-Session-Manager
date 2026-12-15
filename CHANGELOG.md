@@ -2,6 +2,12 @@
 
 Newest first. Versions before 3.4.2 have no notes.
 
+## 4.2.2
+
+- Ticking "Field details on record pages" now shows the API names straight away. Before, you also had to click the Fields button on the page, which was easy to miss.
+- The button on record pages now says Show API names or Hide API names.
+- Field labels that Salesforce doesn't mark with an API name are now matched by their label text too.
+
 ## 4.2.1
 
 - The "Field details on record pages" switch now also shows above the user list, where you see it after picking an org. Before, it was only at the bottom of the org list.
