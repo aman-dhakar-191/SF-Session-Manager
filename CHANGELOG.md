@@ -2,7 +2,7 @@
 
 Newest first. Versions before 3.4.2 have no notes.
 
-## Unreleased
+## 4.1.1
 
 - Access to this record now checks everything that can give or block access, not only the profile: permission sets and permission set groups (and muting inside a group), the role hierarchy above the owner, queues, nested public groups, All Internal Users, sharing rules, manual shares, teams, account sharing for opportunities, cases and contacts, and the parent record when the object is Controlled by Parent. Each check shows whether it gives access, blocks it or gives nothing.
 - The user list is tidier: Login As sits on the right, Compare, Site login and record access are small links under the user, the filters sit in two neat rows, Side by side moved next to the org name, and an empty bar that showed under the filters is gone.
