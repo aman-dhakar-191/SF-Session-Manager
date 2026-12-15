@@ -2,6 +2,10 @@
 
 Newest first. Versions before 3.4.2 have no notes.
 
+## 4.3.1
+
+- The extension now has its own icon (blue square with "SF" and a green dot), shown in the toolbar, the side panel and edge://extensions.
+
 ## 4.3.0
 
 - New side panel design. The header is one slim line, and the tabs are Orgs, Activity, Updates and Settings.
