@@ -2,7 +2,7 @@
 
 Newest first. Versions before 3.4.2 have no notes.
 
-## Unreleased
+## 4.1.2
 
 - Click a user's profile badge to open that profile in Setup, in a new tab next to your admin tab.
 - New Details link on each user opens their user record in Setup, also next to your admin tab.
