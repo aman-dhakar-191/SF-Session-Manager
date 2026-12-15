@@ -38,6 +38,9 @@ jobs:
             node --check "$f"
           done
 
+      - name: Test the one-time session handoff
+        run: node tests/handoff.test.js native-host/host.js
+
       - name: Lint
         run: |
           npm install --no-save --no-package-lock eslint@9 @eslint/js@9 globals@15

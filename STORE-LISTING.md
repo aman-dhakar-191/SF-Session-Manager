@@ -40,3 +40,5 @@ Help Salesforce admins find users in their own orgs and log in as them in separa
 ## Note for reviewers
 
 Opening a user in a separate window needs a helper program the user installs themselves (Windows, `setup.ps1`). Everything else works without it. Setup steps are in the README.
+
+The Salesforce session is never written to disk. The helper holds it in memory and hands it to the new window once, through a one-time link on 127.0.0.1 with a random 256-bit token, then forgets it (after the first request, or after 15 seconds).

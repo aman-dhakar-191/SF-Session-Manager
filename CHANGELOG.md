@@ -2,6 +2,11 @@
 
 Newest first. Versions before 3.4.2 have no notes.
 
+## 4.4.0
+
+- Your admin session never touches disk any more. When you open a user in their own window, the helper keeps the session in memory and hands it to the new window once, through a one-time link on 127.0.0.1. It forgets it right after, or after 15 seconds if the window never asks for it. Before, it sat in a temporary file for about 20 seconds.
+- The window now tells you to sign in yourself if it took too long to open.
+
 ## 4.3.2
 
 - New icon: two app windows, each with its own user, on dark navy, to show that each user gets a separate session.
