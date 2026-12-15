@@ -2,6 +2,13 @@
 
 Newest first. Versions before 3.4.2 have no notes.
 
+## 4.5.0
+
+- Ready for Edge Add-ons: each release now also has an Edge Add-ons package (just the extension, ready to upload), and SUBMIT-TO-EDGE.md walks through the submission.
+- The unpacked extension now has the same ID on every computer (mdinmddplklkmkejhafjilngnlljmlia). Run setup.ps1 once more after updating, because the ID changed. Settings and saved personas in the panel start fresh.
+- setup.ps1 can allow both the unpacked ID and the Edge Add-ons ID, so the store version and separate windows work together.
+- Store listing text, logo, promo tile and screenshots (made-up sample data) added.
+
 ## 4.4.0
 
 - Your admin session never touches disk any more. When you open a user in their own window, the helper keeps the session in memory and hands it to the new window once, through a one-time link on 127.0.0.1. It forgets it right after, or after 15 seconds if the window never asks for it. Before, it sat in a temporary file for about 20 seconds.

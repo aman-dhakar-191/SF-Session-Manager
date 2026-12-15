@@ -2,7 +2,8 @@
   "manifest_version": 3,
   "name": "SF Session Manager",
   "version": "4.4.0",
-  "description": "Salesforce user discovery with isolated profiles and Setup-domain Login As workflow.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAiSaFY3n7lzBhYQsfVsw0AFONCqI46F3jNftvC1SFdA3qHVbLIlvFTDcFtGhQqlo2nCRO2SeBAbZMEcyXHb5rY3uPC9NEbNjO1Xtn8m8r8yOuoUXxE9pqLHD+pJldIU3GBrxdDa8EqEXnyTf40n2iGO+8ZE/tZv4hMR9B2NMc63v+wuE2wxJ7aRVOlkU4Oe3/dk8v7KCNNQt3ZRXKSmz0jKVy1Ca1rE6U1YkCWkb7AbSVm50UtWsGZxXCUGjbH4pBwoCSbegvtCsiPY3kEi6LT9uvQRmcNbroeUU8s0iB+6WNm7p0FixVMF+d7JPO9NwtAVmh5tPFubJQs7KZY7PHVQIDAQAB",
+  "description": "Find users in your Salesforce orgs and log in as them in separate windows, without losing your admin session.",
   "icons": {
     "16": "icons/icon-16.png",
     "32": "icons/icon-32.png",

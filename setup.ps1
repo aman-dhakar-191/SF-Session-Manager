@@ -1,3 +1,8 @@
+param(
+    # Optional: extension IDs to allow, comma separated. Normally not needed.
+    [string]$ExtensionId = ""
+)
+
 $ErrorActionPreference = "Stop"
 
 $ProjectRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -16,10 +21,25 @@ if (-not $NodeCommand) {
 }
 $Node = $NodeCommand.Source
 
-$ExtensionId = Read-Host "Paste the extension ID from edge://extensions or chrome://extensions"
-if ($ExtensionId -notmatch '^[a-p]{32}$') {
-    throw "Extension ID format is invalid. Load the unpacked extension first."
+# The unpacked copy always has this ID (fixed by the "key" in extension/manifest.json).
+# Isolated user windows load this copy, so it is always allowed.
+$UnpackedExtensionId = "mdinmddplklkmkejhafjilngnlljmlia"
+# The ID that Edge Add-ons gave the store version. Fill in once it is published,
+# so people who install from the store don't have to paste anything.
+$StoreExtensionId = ""
+
+$ExtraIds = @()
+if ($ExtensionId) {
+    $ExtraIds = $ExtensionId -split '[,\s]+' | Where-Object { $_ }
+} elseif (-not $StoreExtensionId) {
+    Write-Host "`nIf you installed SF Session Manager from Edge Add-ons, paste its ID from edge://extensions."
+    $Answer = Read-Host "If you loaded the unpacked folder instead, just press Enter"
+    $ExtraIds = $Answer -split '[,\s]+' | Where-Object { $_ }
 }
+foreach ($Id in $ExtraIds) {
+    if ($Id -notmatch '^[a-p]{32}$') { throw "'$Id' is not an extension ID. It is 32 letters from a to p." }
+}
+$AllowedIds = @(@($UnpackedExtensionId, $StoreExtensionId) + $ExtraIds | Where-Object { $_ } | Select-Object -Unique)
 
 $ChromeCandidates = @(
     "$env:ProgramFiles\Google\Chrome\Application\chrome.exe",
@@ -66,7 +86,8 @@ $config = @{
     browserName = $BrowserName
     nodePath = $Node
     extensionPath = $ExtensionPath
-    extensionId = $ExtensionId
+    extensionId = $AllowedIds[0]
+    extensionIds = @($AllowedIds)
     profilesPath = $ProfilesPath
     logsPath = $LogsPath
 }
@@ -77,7 +98,7 @@ $manifest = @{
     description = "SF Session Manager local browser profile launcher"
     path = $HostCmd
     type = "stdio"
-    allowed_origins = @("chrome-extension://$ExtensionId/")
+    allowed_origins = @($AllowedIds | ForEach-Object { "chrome-extension://$_/" })
 }
 $manifest | ConvertTo-Json -Depth 5 | Set-Content -Encoding UTF8 $HostManifestPath
 
@@ -94,6 +115,6 @@ foreach ($RegistryPath in $RegistryPaths) {
 Write-Host "`nSetup complete." -ForegroundColor Green
 Write-Host "Browser: $BrowserName ($BrowserPath)"
 Write-Host "Node: $Node"
-Write-Host "Extension ID: $ExtensionId"
+Write-Host "Allowed extension IDs: $($AllowedIds -join ', ')"
 Write-Host "Native host registered for Chrome and Edge."
 Write-Host "Close every $BrowserName window, open it again, then reload your Salesforce tab."

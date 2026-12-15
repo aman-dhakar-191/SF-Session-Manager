@@ -174,6 +174,9 @@ function validateSalesforceOrigin(value) {
 // dropped too. A brand-new browser profile can take several seconds to open
 // its first page, hence 15 s rather than less.
 const HANDOFF_TTL_MS = 15 * 1000;
+// Fixed ID of the unpacked copy that isolated windows load (set by the "key" in
+// extension/manifest.json, so it is the same on every computer and path).
+const ISOLATED_EXTENSION_ID = 'mdinmddplklkmkejhafjilngnlljmlia';
 const NO_STORE_HEADERS = {
   'Content-Type': 'text/html; charset=utf-8',
   'Cache-Control': 'no-store, max-age=0',
@@ -347,11 +350,12 @@ async function launch(message) {
 // profile, so its logout guard can arm itself before we leave this page; then
 // sign in regardless.
 (function () {
-  var ext = ${JSON.stringify(extensionId)}, form = document.getElementById('f'), sent = false, tries = 0;
+  var ids = ${JSON.stringify([...new Set([ISOLATED_EXTENSION_ID, extensionId].filter(Boolean))])}, form = document.getElementById('f'), sent = false, tries = 0;
   function go() { if (!sent) { sent = true; form.submit(); } }
   function probe() {
     if (sent) return;
-    if (!ext || tries++ > 15) return go();
+    if (!ids.length || tries++ > 15) return go();
+    var ext = ids[tries % ids.length];
     var s = document.createElement('script');
     s.src = 'chrome-extension://' + ext + '/ping.js?' + tries;
     s.onload = function () { setTimeout(go, 700); };
@@ -435,4 +439,4 @@ process.stdin.on('error', error => { log(`STDIN ERROR ${error.message}`); proces
 }
 
 if (require.main === module) main();
-module.exports = { serveOnce, HANDOFF_TTL_MS };
+module.exports = { serveOnce, HANDOFF_TTL_MS, ISOLATED_EXTENSION_ID };

@@ -35,7 +35,7 @@ You should now have `C:\Tools\SF-Session-Manager\extension`, `native-host` and `
 1. In Edge, go to `edge://extensions`.
 2. Turn on **Developer mode** (bottom left).
 3. Click **Load unpacked** and pick `C:\Tools\SF-Session-Manager\extension`.
-4. SF Session Manager now shows in the list. Copy its **ID**, the 32-letter code under its name. You need it in the next step.
+4. SF Session Manager now shows in the list. Its ID is always `mdinmddplklkmkejhafjilngnlljmlia`, so setup already knows it.
 
 ### 3. Connect the extension to Windows
 
@@ -47,7 +47,7 @@ Unblock-File .\setup.ps1
 powershell -ExecutionPolicy Bypass -File .\setup.ps1
 ```
 
-Paste the extension ID when it asks. If both Edge and Chrome are installed it also asks which one to use; pick Edge. It ends with **Setup complete**.
+When it asks for an Edge Add-ons ID, just press Enter (you loaded the unpacked folder). If you installed SF Session Manager from Edge Add-ons instead, paste the ID shown under it in `edge://extensions`. If both Edge and Chrome are installed it also asks which one to use; pick Edge. It ends with **Setup complete**.
 
 ### 4. Restart Edge
 
@@ -84,11 +84,11 @@ Tick **Open the page I'm on** to open the same record or page you're on as that 
 2. In `edge://extensions`, click **Reload** on SF Session Manager and accept any new permission prompt.
 3. Close any open Login As windows so they pick up the new version.
 
-You don't need to run `setup.ps1` again unless you moved the folder or removed and re-added the extension (which gives it a new ID).
+You don't need to run `setup.ps1` again unless you moved the folder. Exception: when updating from a version before 4.5.0, run it once more, because the extension's ID changed to a fixed one in 4.5.0.
 
 ## Troubleshooting
 
-- **"Specified native messaging host not found"** or nothing happens on Login As: `setup.ps1` hasn't run, or the extension ID changed. Run step 3 again with the ID shown in `edge://extensions`, then restart Edge.
+- **"Specified native messaging host not found"** or nothing happens on Login As: `setup.ps1` hasn't run, or it ran before 4.5.0. Run step 3 again, then restart Edge.
 - **The org shows a session problem**: click **Reload tab & rescan** on its card. If it persists, sign in to that org again in your normal tab.
 - **The new window asks you to sign in**: your admin session couldn't be handed over. Sign in as your admin there; the helper on the user's Setup page then offers **Find Salesforce Login action**, which clicks Salesforce's own Login button for you.
 - **A user isn't in the list**: the list shows the first 200 active users. Type 2 or more letters, or pick a filter, to search every active user in the org. Integration users are hidden until you untick **Hide integration users**.
@@ -97,7 +97,7 @@ You don't need to run `setup.ps1` again unless you moved the folder or removed a
 
 ## How your admin session is handled
 
-When you click Login As, the extension reads your admin session cookie for that org and passes it to the local helper. The helper writes a one-time sign-in page into `%LOCALAPPDATA%\SFSessionManager\Profiles`, opens it in the new window and deletes it about 20 seconds later; leftovers are removed on the next launch. That page posts the session to Salesforce's `frontdoor.jsp` and then runs Salesforce's own Login As (`servlet.su`). The session never appears in a URL, on a command line or in the logs, and anything in the activity log that looks like a session ID is redacted.
+When you click Login As, the extension reads your admin session cookie for that org and passes it to the local helper. The helper keeps the session in memory only and serves a one-time sign-in page from `127.0.0.1`, at a random 256-bit link that works once. The new window opens that link; the helper then forgets the session, or after 15 seconds if the window never asks for it. Nothing is written to disk. That page posts the session to Salesforce's `frontdoor.jsp` and then runs Salesforce's own Login As (`servlet.su`). The session never appears in a URL, on a command line or in the logs, and anything in the activity log that looks like a session ID is redacted.
 
 Isolated profiles live in `%LOCALAPPDATA%\SFSessionManager\Profiles`, one folder per user. When an update changes the extension's permissions, new folders are created and the old ones can be deleted.
 
