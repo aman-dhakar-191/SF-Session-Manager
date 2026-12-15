@@ -2,6 +2,10 @@
 
 Newest first. Versions before 3.4.2 have no notes.
 
+## Unreleased
+
+- The "Login As" helper card no longer shows on a user record in your own admin tab, for example after you click Details. It still shows in the isolated window, where it belongs.
+
 ## 4.1.2
 
 - Click a user's profile badge to open that profile in Setup, in a new tab next to your admin tab.

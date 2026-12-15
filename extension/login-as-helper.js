@@ -3,7 +3,7 @@
 // Runs in every frame. Lightning Setup renders the user record (and its Login
 // button) inside a classic iframe, so the top frame alone cannot see it.
 //  - Every frame: answers "how many Login actions do you have?" / "click it".
-//  - Top frame only: shows the helper panel on the Setup user-record route.
+//  - Isolated windows only: shows the helper panel on the Setup user-record route.
 (() => {
   if (window.__SFSM_LOGIN_AS_HELPER__) return;
   window.__SFSM_LOGIN_AS_HELPER__ = true;
@@ -285,7 +285,13 @@
   const observer = new MutationObserver(() => {
     if (!document.getElementById('sfsm-login-as-helper')) addHelper();
   });
-  const start = () => {
+  // The Login As card is only for the isolated window SF Session Manager opens
+  // on a user record. In the admin's own profile (for example after the Details
+  // link opens a user record in Setup) it must stay hidden.
+  const start = async () => {
+    let isolated = false;
+    try { isolated = !!(await chrome.storage.local.get('sfsmIsolated')).sfsmIsolated; } catch (_) {}
+    if (!isolated) return;
     addHelper();
     observer.observe(document.documentElement, { childList: true, subtree: true });
   };
