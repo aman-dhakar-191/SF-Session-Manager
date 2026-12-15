@@ -1,4 +1,4 @@
-# SF Session Manager V4.4.0
+# SF Session Manager V4.5.0
 
 SF Session Manager is a Microsoft Edge extension for Salesforce **Login As**. Each user you log in as gets their own separate browser profile, so their cookies never mix with your admin tab and you can keep several users open side by side. It works like Salesforce Inspector Reloaded's Login As, but in a persistent window instead of incognito.
 
