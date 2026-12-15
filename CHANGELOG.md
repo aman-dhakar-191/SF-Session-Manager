@@ -2,7 +2,7 @@
 
 Newest first. Versions before 3.4.2 have no notes.
 
-## Unreleased
+## 4.2.0
 
 - Field details on record pages: a Fields button at the bottom left of a Lightning record page puts each field's API name next to its label. Click a name for its type, length, required, help text, picklist values and formula, a Copy button, and whether the signed-in user can read or edit it, with the profile or permission sets that give that access when Salesforce allows the lookup.
 - In Login As windows the Fields button is always there, so you see the field access of the user you logged in as. In your own browser it shows only after you tick "Field details on record pages" in the side panel.
