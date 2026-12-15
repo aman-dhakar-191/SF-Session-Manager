@@ -1082,7 +1082,8 @@ function renderLatestRelease(release) {
     : '';
   $('release-update').hidden = !updateAvailable;
   $('release-update').textContent = `Update available: you have v${installedVersion}.`;
-  $('release-notes').textContent = release.body || 'No release notes were provided.';
+  // Plain text: drop Markdown bold marks so "**minor**" reads as "minor".
+  $('release-notes').textContent = String(release.body || 'No release notes were provided.').replace(/\*\*([^*]+)\*\*/g, '$1');
   $('release-open').textContent = updateAvailable
     ? `Get ${release.tag_name} on GitHub`
     : 'View release on GitHub';
@@ -1176,11 +1177,15 @@ $('search').addEventListener('input', () => { state.personaMatches = null; rende
 chrome.storage.local.get('sfsm_hide_integration').then(({ sfsm_hide_integration: v }) => {
   if (typeof v === 'boolean') $('filter-hide-int').checked = v;
 }).catch(() => {});
-chrome.storage.local.get('sfsmFieldsAdmin').then(({ sfsmFieldsAdmin: v }) => { $('fields-admin').checked = !!v; }).catch(() => {});
-$('fields-admin').addEventListener('change', () => {
-  chrome.storage.local.set({ sfsmFieldsAdmin: $('fields-admin').checked }).catch(() => {});
-  toast($('fields-admin').checked ? 'Record pages now have a Fields button at the bottom left.' : 'The Fields button is off in this browser.');
-});
+// The same switch shows on the org list and above the user list.
+const fieldToggles = () => [...document.querySelectorAll('.fields-toggle')];
+chrome.storage.local.get('sfsmFieldsAdmin').then(({ sfsmFieldsAdmin: v }) => { fieldToggles().forEach(b => { b.checked = !!v; }); }).catch(() => {});
+fieldToggles().forEach(box => box.addEventListener('change', () => {
+  const on = box.checked;
+  fieldToggles().forEach(b => { b.checked = on; });
+  chrome.storage.local.set({ sfsmFieldsAdmin: on }).catch(() => {});
+  toast(on ? 'Record pages now have a Fields button at the bottom left. If a record page was already open before you updated the extension, refresh it once.' : 'The Fields button is off in this browser.');
+}));
 $('search').addEventListener('keydown', event => {
   if (event.key !== 'Enter') return;
   const q = $('search').value.trim().toLowerCase();

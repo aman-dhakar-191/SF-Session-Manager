@@ -2,6 +2,12 @@
 
 Newest first. Versions before 3.4.2 have no notes.
 
+## 4.2.1
+
+- The "Field details on record pages" switch now also shows above the user list, where you see it after picking an org. Before, it was only at the bottom of the org list.
+- If you turn on Fields and no field gets a name, the page now says so instead of looking unchanged.
+- Release notes now list what changed in that version, taken from this changelog.
+
 ## 4.2.0
 
 - Field details on record pages: a Fields button at the bottom left of a Lightning record page puts each field's API name next to its label. Click a name for its type, length, required, help text, picklist values and formula, a Copy button, and whether the signed-in user can read or edit it, with the profile or permission sets that give that access when Salesforce allows the lookup.

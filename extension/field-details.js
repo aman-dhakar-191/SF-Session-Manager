@@ -317,6 +317,12 @@
     if (!info || !state.shown) return;
     scan();
     startObserver();
+    // If nothing got a name, say so rather than leave the page looking unchanged.
+    setTimeout(() => {
+      if (state.shown && state.info && ui && !deepQuery(`[${TAG_ATTR}]`).length) {
+        showError('No fields on this page got a name yet. Open the Details tab of the record; fields there get their API names as soon as they show.');
+      }
+    }, 1500);
   }
 
   function startObserver() {
