@@ -2,6 +2,40 @@
 
 Text to paste into the Microsoft Edge Add-ons submission form. The privacy policy is in [PRIVACY.md](PRIVACY.md).
 
+## Listing text
+
+**Name:** SF Session Manager
+
+**Category:** Developer tools
+
+**Short description** (from the manifest, 109 characters):
+
+Find users in your Salesforce orgs and log in as them in separate windows, without losing your admin session.
+
+**Description:**
+
+SF Session Manager is a side panel for Salesforce admins and developers. It lists every Salesforce org you have open in a tab, lets you search the users in each org, and opens Login As for any user in a separate browser window, so your own admin session stays signed in.
+
+What you can do:
+- See all your open orgs in one place, with production, sandbox and developer orgs marked.
+- Search and filter users by name, username, profile or role, and save the ones you use often.
+- Log in as a user in their own window, or several users side by side.
+- Compare two users' access: profiles, permission sets and permission set groups.
+- Check why a user can or can't see a record: profile, permission sets, org-wide default, role hierarchy and sharing rules.
+- Show field API names right on record pages, with type, help text and who can read or edit each field.
+
+Opening users in separate windows needs a small free helper for Windows that you install yourself; setup steps are on the project's GitHub page. Everything else works without it.
+
+Your data stays between your browser and your own Salesforce orgs. There is no server, no analytics and no tracking.
+
+**Search terms:** Salesforce, Login As, admin, sandbox, permission sets, sharing, API names
+
+**Privacy policy URL:** https://github.com/aman-dhakar-191/SF-Session-Manager/blob/main/PRIVACY.md
+
+**Website and support URL:** https://github.com/aman-dhakar-191/SF-Session-Manager
+
+**Images:** in the `store-assets` folder. Logo 300 x 300, small promo tile 440 x 280, five screenshots at 1280 x 800. The screenshots use made-up orgs and users (Acme Corp, Priya Shah and so on); none come from a real org.
+
 ## Single purpose
 
 Help Salesforce admins find users in their own orgs and log in as them in separate windows, without losing their own admin session.

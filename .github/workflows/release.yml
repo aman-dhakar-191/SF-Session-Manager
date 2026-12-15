@@ -99,6 +99,12 @@ jobs:
             --output="SF-Session-Manager-V${VERSION}.zip" \
             HEAD README.md setup.ps1 extension \
             native-host/host.js native-host/run-host.cmd
+          # Store package: only the extension folder, manifest at the ZIP root,
+          # without the "key" (Edge Add-ons assigns its own ID).
+          rm -rf store && mkdir store && git archive HEAD extension | tar -x -C store
+          node -e 'const f="store/extension/manifest.json",fs=require("fs");const m=JSON.parse(fs.readFileSync(f,"utf8"));delete m.key;fs.writeFileSync(f,JSON.stringify(m,null,2)+"\n")'
+          (cd store/extension && zip -qr -X "../../SF-Session-Manager-Edge-Store-V${VERSION}.zip" .)
+          unzip -l "SF-Session-Manager-Edge-Store-V${VERSION}.zip" | grep -q " manifest.json$"
 
       - name: Write release notes from the changelog
         env:
@@ -115,5 +121,6 @@ jobs:
         run: |
           gh release create "v${VERSION}" \
             "SF-Session-Manager-V${VERSION}.zip#SF Session Manager v${VERSION}" \
+            "SF-Session-Manager-Edge-Store-V${VERSION}.zip#Edge Add-ons package v${VERSION}" \
             --title "SF Session Manager v${VERSION}" \
             --notes-file release-notes.md
