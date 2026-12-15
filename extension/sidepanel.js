@@ -159,8 +159,8 @@ async function scan() {
     const result = await chrome.runtime.sendMessage({ type: 'SFSM_DISCOVER_TABS' });
     if (!Array.isArray(result)) throw new Error(result?.error || 'Could not scan tabs.');
     state.orgs = await orderOrgsByActiveTab(result);
-    $('org-count').textContent = `${result.filter(o => o.status === 'authenticated').length} of ${result.length} ready`;
-    if (!result.length) { status($('status'), 'No Salesforce org tabs found. Open Salesforce in this browser and rescan.'); return; }
+    $('org-count').textContent = `${result.filter(o => o.status === 'authenticated').length} of ${result.length} signed in`;
+    if (!result.length) { status($('status'), 'No Salesforce tabs are open. Open Salesforce in this browser, then press ↻ at the top.'); return; }
     status($('status'), '');
     renderOrgs();
     loadReconnects();
@@ -239,34 +239,35 @@ function renderOrgs() {
   $('orgs').replaceChildren();
   for (const org of state.orgs) {
     const ok = org.status === 'authenticated';
+    const name = org.orgName || shortHost(org.orgHost) || 'Salesforce org';
     const card = make('article', 'org-card' + (ok ? '' : ' dim'));
     const top = make('div', 'org-top');
+    const dot = make('span', 'org-status');
+    dot.title = ok ? 'Signed in' : 'Not signed in';
     const main = make('div', 'org-main');
-    main.append(make('div', 'org-name', org.orgName || shortHost(org.orgHost) || 'Salesforce org'));
-
+    main.append(make('div', 'org-name', name));
     const line = make('div', 'org-line');
     const env = envLabel(org.orgHost);
     if (env) line.append(make('span', 'chip env', env));
-    line.append(make('span', 'chip mono', shortHost(org.orgHost)));
+    const who = ok && org.username ? org.username : shortHost(org.orgHost);
+    const sub = make('span', 'muted', who);
+    sub.title = ok ? `Signed in as ${org.username || ''}\n${org.orgHost || ''}` : (org.orgHost || '');
+    line.append(sub);
     main.append(line);
-    if (ok && org.username) main.append(make('div', 'muted', `Signed in as ${org.username}`));
-
-    const pill = make('span', 'pill ' + (ok ? 'ok' : 'warn'), ok ? 'Ready' : 'Check session');
-    top.append(main, pill);
-    card.append(top);
-
-    if (org.identityWarning) card.append(make('div', 'muted', org.identityWarning));
-    if (!ok) card.append(make('div', 'org-error', org.error || 'Reload this Salesforce tab, then rescan.'));
+    if (org.identityWarning) main.append(make('div', 'muted', org.identityWarning));
+    if (!ok) main.append(make('div', 'org-error', org.error || 'Not signed in. Reload this tab, then try again.'));
 
     const actions = make('div', 'actions');
     if (ok) {
-      const users = make('button', 'primary', 'Search users');
+      const users = make('button', 'primary small', 'Users');
       users.type = 'button';
+      users.title = `Find a user in ${name} to log in as`;
       users.addEventListener('click', () => loadUsers(org));
       actions.append(users);
     } else {
-      const reload = make('button', 'primary', 'Reload tab & rescan');
+      const reload = make('button', 'secondary small', 'Reload');
       reload.type = 'button';
+      reload.title = 'Reload this Salesforce tab, then look again';
       reload.addEventListener('click', async () => {
         reload.disabled = true; reload.textContent = 'Reloading…';
         try { await chrome.tabs.reload(org.tabId); } catch (_) {}
@@ -274,8 +275,10 @@ function renderOrgs() {
       });
       actions.append(reload);
     }
-    const focus = make('button', 'secondary', 'Open tab');
+    const focus = make('button', 'icon-btn', '↗');
     focus.type = 'button';
+    focus.title = 'Go to this tab';
+    focus.setAttribute('aria-label', `Go to the ${name} tab`);
     focus.addEventListener('click', async () => {
       try {
         await chrome.tabs.update(org.tabId, { active: true });
@@ -283,7 +286,8 @@ function renderOrgs() {
       } catch (_) {}
     });
     actions.append(focus);
-    card.append(actions);
+    top.append(dot, main, actions);
+    card.append(top);
     $('orgs').append(card);
   }
 }
@@ -308,7 +312,8 @@ function applyView() {
   $('compare-section').hidden = !(state.tab === 'orgs' && state.usersOpen && state.compareOpen);
   $('activity-view').hidden = state.tab !== 'activity';
   $('releases-view').hidden = state.tab !== 'releases';
-  for (const name of ['orgs', 'activity', 'releases']) {
+  $('settings-view').hidden = state.tab !== 'settings';
+  for (const name of ['orgs', 'activity', 'releases', 'settings']) {
     const on = state.tab === name;
     $(`tab-${name}`).classList.toggle('active', on);
     $(`tab-${name}`).setAttribute('aria-selected', String(on));
@@ -328,6 +333,7 @@ async function loadUsers(org) {
   state.multi = null; renderMultiBar();
   state.personaMatches = null; await loadPersonas();
   ['filter-profile', 'filter-role', 'filter-type'].forEach(id => { $(id).value = ''; });
+  renderFilterCount();
   showView(true);
   $('selected-org').textContent = org.orgName || org.orgHost;
   $('selected-user').textContent = `Signed in as ${org.username || 'unknown user'}`;
@@ -1121,6 +1127,35 @@ async function loadLatestRelease() {
 $('tab-orgs').addEventListener('click', () => setTab('orgs'));
 $('tab-activity').addEventListener('click', () => setTab('activity'));
 $('tab-releases').addEventListener('click', () => setTab('releases'));
+$('tab-settings').addEventListener('click', () => setTab('settings'));
+// Left and right arrows move between tabs, as in any tab list.
+$('tab-orgs').parentElement.addEventListener('keydown', event => {
+  if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+  const names = ['orgs', 'activity', 'releases', 'settings'];
+  const next = names[(names.indexOf(state.tab) + (event.key === 'ArrowRight' ? 1 : names.length - 1)) % names.length];
+  setTab(next);
+  $(`tab-${next}`).focus();
+});
+
+// One-time tip about the separate window, until the admin dismisses it.
+chrome.storage.local.get('sfsm_tip_seen').then(({ sfsm_tip_seen: seen }) => { $('tip').hidden = !!seen; }).catch(() => {});
+$('tip-close').addEventListener('click', () => {
+  $('tip').hidden = true;
+  chrome.storage.local.set({ sfsm_tip_seen: true }).catch(() => {});
+});
+
+// Filters fold away behind one button that shows how many are on.
+function renderFilterCount() {
+  const f = currentFilters();
+  const n = [f.profile, f.role, f.type].filter(Boolean).length;
+  $('filters-count').textContent = String(n);
+  $('filters-count').hidden = !n;
+}
+$('filters-toggle').addEventListener('click', () => {
+  const open = $('user-filters').hidden;
+  $('user-filters').hidden = !open;
+  $('filters-toggle').setAttribute('aria-expanded', String(open));
+});
 $('release-check').addEventListener('click', loadLatestRelease);
 $('release-open').addEventListener('click', async () => {
   if (!latestRelease) return;
@@ -1172,7 +1207,7 @@ $('search').addEventListener('input', () => { state.personaMatches = null; rende
 ['filter-profile', 'filter-role', 'filter-type', 'filter-hide-int'].forEach(id =>
   $(id).addEventListener('change', () => {
     if (id === 'filter-hide-int') chrome.storage.local.set({ sfsm_hide_integration: $(id).checked }).catch(() => {});
-    renderUsers(); searchOrgUsers();
+    renderFilterCount(); renderUsers(); searchOrgUsers();
   }));
 chrome.storage.local.get('sfsm_hide_integration').then(({ sfsm_hide_integration: v }) => {
   if (typeof v === 'boolean') $('filter-hide-int').checked = v;

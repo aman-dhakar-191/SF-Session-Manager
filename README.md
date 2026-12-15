@@ -76,7 +76,7 @@ Tick **Open the page I'm on** to open the same record or page you're on as that 
 - **Site**: external users get a Site button that logs in to their Experience Cloud site as them. The coloured frame and the signed-out card don't show on site pages (`*.my.site.com` or your own domain), because the extension only runs on Salesforce's own domains.
 - Use the **profile**, **role** and **type** menus under the search box to narrow the user list. Integration and automated users are hidden unless you untick **Hide integration users**.
 - The **Activity** tab lists every Login As, scan and problem, with search and CSV export.
-- The **Release notes** tab tells you when a newer version is out.
+- The **Updates** tab tells you when a newer version is out. The **Settings** tab has the switch for field API names on record pages.
 
 ## Updating
 

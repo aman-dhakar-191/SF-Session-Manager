@@ -2,6 +2,16 @@
 
 Newest first. Versions before 3.4.2 have no notes.
 
+## 4.3.0
+
+- New side panel design. The header is one slim line, and the tabs are Orgs, Activity, Updates and Settings.
+- Each org is one compact row: a status dot, the org name, its environment, who you're signed in as, a Users button and a button to go to its tab. An org that isn't signed in gets a small Reload button instead of a large one.
+- The note about closing the Login As window and not clicking Log Out is now a tip you can dismiss, and it stays in Settings under How it works. It no longer takes space at the bottom of every screen.
+- The field API names switch has a home in Settings, and it's still above the user list too.
+- Search filters fold away behind a Filters button that shows how many filters are on.
+- User cards are tidier, with their links on one line at the bottom.
+- One set of colours, sizes and spacing across the panel, no text smaller than 11 px, and switches you can see in both light and dark mode. The arrow keys move between tabs.
+
 ## 4.2.2
 
 - Ticking "Field details on record pages" now shows the API names straight away. Before, you also had to click the Fields button on the page, which was easy to miss.
