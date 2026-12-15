@@ -26,7 +26,7 @@
     <div id="status" class="status" role="status">Scanning Salesforce tabs…</div>
     <div id="orgs" class="stack"></div>
     <label class="setting" title="Adds a Fields button to Salesforce record pages in this browser. Login As windows always have it.">
-      <input type="checkbox" id="fields-admin"> Field details on record pages
+      <input type="checkbox" id="fields-admin" class="fields-toggle"> Field details on record pages
     </label>
   </section>
 
@@ -45,6 +45,10 @@
       <span class="pick-actions"><button id="multi-cancel" class="text-button" type="button">Cancel</button>
       <button id="multi-open" class="primary small" type="button" disabled>Open side by side</button></span>
     </div>
+    <label class="same-page fields-row">
+      <input type="checkbox" class="fields-toggle">
+      <span><span class="same-title">Field details on record pages</span><span class="muted">Adds a Fields button to the bottom left of record pages in this browser. Click it to see each field's API name.</span></span>
+    </label>
     <label class="same-page" id="same-page-row" hidden>
       <input type="checkbox" id="same-page" checked>
       <span><span class="same-title">Open the page I'm on</span><span id="same-path" class="muted mono"></span></span>
