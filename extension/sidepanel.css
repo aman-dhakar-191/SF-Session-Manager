@@ -184,3 +184,5 @@ footer{position:sticky;bottom:0;border-top:1px solid var(--line);background:var(
 .star{border:0;background:transparent;color:var(--muted);font-size:13px;padding:0 2px;cursor:pointer;line-height:1}
 .star.on{color:#dd7a01;cursor:default}
 .site-picker{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px;align-items:center}
+
+.setting{display:flex;align-items:center;gap:6px;margin:12px 2px 4px;font-size:12px;color:var(--muted);cursor:pointer}
