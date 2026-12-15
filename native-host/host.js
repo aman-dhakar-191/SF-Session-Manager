@@ -3,8 +3,8 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const http = require('node:http');
 const { spawn } = require('node:child_process');
-const { pathToFileURL } = require('node:url');
 
 const CONFIG_PATH = path.resolve(__dirname, '..', 'config.json');
 
@@ -165,7 +165,76 @@ function validateSalesforceOrigin(value) {
   return url.origin;
 }
 
-// Sweeps leftover sign-in pages (and handoff files from versions before 3.5.1).
+// ---- One-time sign-in handoff, memory only.
+// The admin session never touches disk. The sign-in page that carries it is
+// held in this process's memory and served once, on 127.0.0.1 only, at a path
+// with a 256-bit random token. The first request for that exact path gets the
+// page and the page is dropped at once; any later or different request gets a
+// "link used" page. If no window asks for it within HANDOFF_TTL_MS it is
+// dropped too. A brand-new browser profile can take several seconds to open
+// its first page, hence 15 s rather than less.
+const HANDOFF_TTL_MS = 15 * 1000;
+const NO_STORE_HEADERS = {
+  'Content-Type': 'text/html; charset=utf-8',
+  'Cache-Control': 'no-store, max-age=0',
+  'Pragma': 'no-cache',
+  'Referrer-Policy': 'no-referrer',
+  'X-Content-Type-Options': 'nosniff',
+  'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; " +
+    "script-src 'unsafe-inline' chrome-extension:; form-action https:; base-uri 'none'; frame-ancestors 'none'"
+};
+const USED_PAGE = '<!doctype html><meta charset="utf-8"><title>SF Session Manager</title>' +
+  '<p style="font:16px Segoe UI,Arial,sans-serif;margin:2em">This sign-in link has already been used or has expired. ' +
+  'Open the user again from SF Session Manager.</p>';
+
+function sameToken(a, b) {
+  const x = Buffer.from(String(a)), y = Buffer.from(String(b));
+  return x.length === y.length && crypto.timingSafeEqual(x, y);
+}
+
+// Serves `html` once. Resolves { url, done } once listening; `done` resolves to
+// 'claimed' or 'expired'. The token and page never leave this process except as
+// the single HTTP response.
+function serveOnce(html, ttlMs = HANDOFF_TTL_MS) {
+  return new Promise((resolve, reject) => {
+    const token = crypto.randomBytes(32).toString('hex');
+    const pathWanted = `/launch/${token}`;
+    let page = String(html);
+    let port = 0;
+    let timer = null;
+    let settle;
+    const done = new Promise(r => { settle = r; });
+    const server = http.createServer((req, res) => {
+      const reqPath = String(req.url || '').split('?')[0];
+      const hostOk = req.headers.host === `127.0.0.1:${port}`;
+      if (page !== null && req.method === 'GET' && hostOk && sameToken(reqPath, pathWanted)) {
+        const body = page;
+        page = null;
+        res.writeHead(200, NO_STORE_HEADERS);
+        res.end(body, () => finish('claimed'));
+        return;
+      }
+      res.writeHead(404, NO_STORE_HEADERS);
+      res.end(USED_PAGE);
+    });
+    function finish(outcome) {
+      page = null;
+      if (timer) { clearTimeout(timer); timer = null; }
+      server.close();
+      if (typeof server.closeAllConnections === 'function') server.closeAllConnections();
+      settle(outcome);
+    }
+    server.on('error', error => { page = null; reject(error); });
+    server.listen(0, '127.0.0.1', () => {
+      port = server.address().port;
+      timer = setTimeout(() => finish('expired'), ttlMs);
+      resolve({ url: `http://127.0.0.1:${port}${pathWanted}`, done });
+    });
+  });
+}
+
+// Sweeps sign-in pages left on disk by versions before 4.4.0 (and handoff files
+// from versions before 3.5.1). Newer versions never write one.
 function cleanupStaleHandoffs(config) {
   try {
     for (const name of fs.readdirSync(config.profilesPath)) {
@@ -176,7 +245,7 @@ function cleanupStaleHandoffs(config) {
   } catch (_) {}
 }
 
-function launch(message) {
+async function launch(message) {
   const config = JSON.parse(fs.readFileSync(CONFIG_PATH, 'utf8').replace(/^\uFEFF/, ''));
   if (!message || message.action !== 'launch') throw new Error('Unsupported action.');
   cleanupStaleHandoffs(config);
@@ -227,13 +296,13 @@ function launch(message) {
   // Setup session.
   const setupOrigin = orgOrigin.replace(/\.my\.salesforce\.com$/i, '.my.salesforce-setup.com');
   const loginAsUrl = `${setupOrigin}/lightning/setup/ManageUsers/page?address=${encodeURIComponent('/' + userId)}`;
-  // Admin session handoff (never on the command line, never logged): see the
-  // sign-in page below, which signs in via frontdoor and then runs Salesforce's
-  // own Login As.
+  // Admin session handoff (never on disk, never on the command line, never
+  // logged): the sign-in page below is served once from memory (serveOnce),
+  // signs in via frontdoor and then runs Salesforce's own Login As.
   const sid = String(message.sid || '');
   const extensionId = /^[a-p]{32}$/.test(String(message.extensionId || '')) ? String(message.extensionId) : '';
   let startUrl = loginAsUrl;
-  let handoffUsed = false;
+  let handoffDone = null;
   let landingUsed = null;
   if (/^[A-Za-z0-9!._-]{20,512}$/.test(sid)) {
     // Optional landing page (same page the admin was on). Must be a plain
@@ -257,16 +326,14 @@ function launch(message) {
         `&suorgadminid=${encodeURIComponent(userId)}` +
         `&retURL=${encodeURIComponent('/' + userId)}` +
         `&targetURL=${encodeURIComponent(landing)}`;
-    // Sign-in page written by the host and opened straight from disk. It does
-    // not depend on the extension being loaded in the new profile (first-run
+    // Sign-in page held in memory and served once from 127.0.0.1. It does not
+    // depend on the extension being loaded in the new profile (first-run
     // profiles can open their first tab before it is, and a stopped extension
     // would otherwise strand the window). It POSTs the admin session to
-    // frontdoor and is deleted again ~20 s later. Never logged, never on the
-    // command line.
-    const signInFile = path.join(config.profilesPath, `launch-${crypto.randomBytes(16).toString('hex')}.html`);
+    // frontdoor. Never written to disk, never logged, never on the command line.
     const retUrl = new URL(suUrl);
     const esc = v => String(v).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-    fs.writeFileSync(signInFile, `<!doctype html>
+    const signInPage = `<!doctype html>
 <html><head><meta charset="utf-8"><title>${esc(label)}</title>
 <style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#101923;color:#f5f7fa;font:16px Segoe UI,Arial,sans-serif}</style></head>
 <body><p>Preparing ${esc(userName)}…</p>
@@ -294,21 +361,18 @@ function launch(message) {
   probe();
 })();
 </script>
-</body></html>`, { encoding: 'utf8', mode: 0o600 });
+</body></html>`;
+    const handoff = await serveOnce(signInPage);
+    handoffDone = handoff.done;
     // The fragment never leaves the browser; the extension in the new profile
     // reads it for the window banner.
-    startUrl = pathToFileURL(signInFile).href + '#' +
+    startUrl = handoff.url + '#' +
       new URLSearchParams({
         org: orgLabel, user: userName, username, env, key,
         // Lets the window retry Salesforce's Login As if it fails or loops.
         host: orgOrigin, su: retUrl.pathname + retUrl.search
       }).toString();
     landingUsed = landing;
-    const cleaner = spawn(process.execPath,
-      ['-e', "setTimeout(()=>{try{require('fs').rmSync(process.argv[1],{force:true})}catch(e){}},20000)", signInFile],
-      { detached: true, stdio: 'ignore', windowsHide: true });
-    cleaner.unref();
-    handoffUsed = true;
   }
   // Load only SF Session Manager so unrelated extensions cannot inject tabs/windows.
   const args = [
@@ -325,16 +389,26 @@ function launch(message) {
   const child = spawn(config.chromePath, args, { detached: true, stdio: 'ignore', windowsHide: false });
   child.unref();
 
-  log(`launch profile=${key} org=${orgId} user=${userId} existed=${existed} handoff=${handoffUsed}`);
+  // Wait until the new window has fetched its one-time sign-in page (or the
+  // page expired) before answering, so this process, and the page in its
+  // memory, live exactly that long.
+  const handoffOutcome = handoffDone ? await handoffDone : 'none';
+  log(`launch profile=${key} org=${orgId} user=${userId} existed=${existed} handoff=${handoffOutcome}`);
   appendActivity({
     type: 'launch', level: 'info', message: `Login As ${userName}`, org: orgLabel, user: userName, username,
     detail: `${existed ? 'Existing' : 'New'} isolated profile` +
-      (handoffUsed ? ', admin session handed over' : ', manual sign-in (no session available)') +
+      (handoffOutcome === 'claimed' ? ', admin session handed over'
+        : handoffOutcome === 'expired' ? ', sign-in page expired before the window opened it'
+        : ', manual sign-in (no session available)') +
       (landingUsed && landingUsed !== '/lightning/page/home' ? `, page ${landingUsed}` : '')
   });
-  return { ok: true, profileKey: key, reusedProfile: existed, message: (existed ? 'Existing isolated profile opened' : 'New isolated profile created') + (handoffUsed ? ' and signing in as the selected user.' : '.') };
+  return { ok: true, profileKey: key, reusedProfile: existed, handoff: handoffOutcome,
+    message: (existed ? 'Existing isolated profile opened' : 'New isolated profile created') +
+      (handoffOutcome === 'claimed' ? ' and signing in as the selected user.'
+        : handoffOutcome === 'expired' ? '. The window took too long to open, so sign in there yourself.' : '.') };
 }
 
+function main() {
 let buffer = Buffer.alloc(0);
 let handled = false;
 process.stdin.on('data', chunk => {
@@ -346,14 +420,19 @@ process.stdin.on('data', chunk => {
   }
   if (buffer.length < length + 4) return;
   handled = true;
-  try {
-    const request = JSON.parse(buffer.subarray(4, 4 + length).toString('utf8'));
-    writeMessage(handle(request));
-  } catch (error) {
+  const fail = error => {
     log(`ERROR ${error.stack || error.message}`);
     appendActivity({ type: 'error', level: 'error', message: error.message || 'Native host error', detail: 'while handling a request' });
     writeMessage({ ok: false, error: error.message || 'Unknown native host error.' });
-  }
+  };
+  try {
+    const request = JSON.parse(buffer.subarray(4, 4 + length).toString('utf8'));
+    Promise.resolve(handle(request)).then(writeMessage, fail);
+  } catch (error) { fail(error); }
 });
 process.stdin.on('end', () => { if (!handled) process.exit(0); });
 process.stdin.on('error', error => { log(`STDIN ERROR ${error.message}`); process.exit(1); });
+}
+
+if (require.main === module) main();
+module.exports = { serveOnce, HANDOFF_TTL_MS };

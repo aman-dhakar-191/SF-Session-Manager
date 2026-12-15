@@ -793,11 +793,13 @@ async function applyLogoutGuard() {
 }
 applyLogoutGuard();
 
-// An isolated profile is recognised by the host-written sign-in page it was
-// started on (file:///.../launch-<hex>.html). Once seen, the profile stays
-// flagged, which arms the logout guard above. The page's #fragment carries the
-// org, user and environment shown in the window banner (login-as-helper.js).
-const SIGNIN_PAGE = /^file:\/\/\/.*\/launch-[a-f0-9]{32}\.html(?:[?#].*)?$/i;
+// An isolated profile is recognised by the one-time sign-in page it was
+// started on (http://127.0.0.1:<port>/launch/<token>, served once from the
+// helper's memory; older helpers used file:///.../launch-<hex>.html). Once
+// seen, the profile stays flagged, which arms the logout guard above. The
+// page's #fragment carries the org, user and environment shown in the window
+// banner (login-as-helper.js).
+const SIGNIN_PAGE = /^(?:http:\/\/127\.0\.0\.1:\d{1,5}\/launch\/[a-f0-9]{64}(?:#.*)?|file:\/\/\/.*\/launch-[a-f0-9]{32}\.html(?:[?#].*)?)$/i;
 const WINDOW_ENVS = new Set(['production', 'sandbox', 'developer', 'scratch']);
 function windowInfoFrom(url) {
   try {

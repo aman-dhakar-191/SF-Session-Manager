@@ -1,6 +1,6 @@
 # Privacy policy for SF Session Manager
 
-Last updated: 15 December 2026
+Last updated: 15 December 2026 (session handoff kept in memory only)
 
 SF Session Manager is a browser extension for Salesforce admins. It helps you find users in your own Salesforce orgs and log in as them in separate windows. This page explains what data it touches, where that data goes and what stays on your computer.
 
@@ -44,7 +44,7 @@ Opening a user in their own window needs a small helper program on your computer
 
 When you open a user in their own window:
 
-- The extension passes your admin session to the helper so the new window can sign in. The helper writes it into a temporary sign-in page in its own folder, which signs the new window in and is deleted about 20 seconds later. The session is never written to a log.
+- The extension passes your admin session to the helper so the new window can sign in. The helper keeps it in memory only and never writes it to disk or to a log. It hands it to the new window once, through a one-time link that only works on your own computer (127.0.0.1) and only for that window's first request. The helper then forgets it straight away, or after 15 seconds if the window never asks for it.
 - The helper creates a separate browser profile for that org and user under `%LOCALAPPDATA%\SFSessionManager\Profiles`. That profile holds normal browser data for the window (such as cookies) and a small file with the org ID, user ID, username, name and org address.
 - The helper writes logs under `%LOCALAPPDATA%\SFSessionManager\Logs`: a technical log of launches and errors, and the activity list you see in the Activity tab (org, user name, username and what happened). Anything that looks like a session ID is removed before it is saved. The activity list is kept to about the last 1,500 entries.
 
